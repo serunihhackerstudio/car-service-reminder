@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=3';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=3';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=3';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=4';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=4';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=4';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -139,17 +139,28 @@ function schedule(f) {
   <div id="rows">${scheduleRows(f)}</div>`;
 }
 
+const ago = (d) => (d <= 0 ? 'Hari ini' : d === 1 ? 'Kemarin' : `${span(d)} lalu`);
 function historyPage() {
-  const hs = [...state.history].sort((a, b) => b.date.localeCompare(a.date));
-  const year = today().slice(0, 4), cost = hs.filter((h) => h.date.startsWith(year)).reduce((s, h) => s + (h.cost || 0), 0);
+  const hs = [...state.history].sort((a, b) => b.date.localeCompare(a.date) || (b.km ?? 0) - (a.km ?? 0));
+  const head = '<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>';
+  if (!hs.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${WRENCH}</svg></span><h2>Belum ada catatan</h2><p>Setiap servis yang Anda catat akan muncul di sini, dan jadwal berikutnya dihitung ulang otomatis.</p><button class="btn" data-act="log">Catat servis pertama</button></div>`;
   const name = (h, id) => state.items.find((i) => i.id === id)?.name || h.names[id] || 'Perawatan terhapus';
-  return `<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>
-  ${hs.length ? `<p class="mute num" style="margin-bottom:12px">Biaya tahun ${year}: Rp${num(cost)}</p><ul class="list">${hs.map((h, n) => `<li class="hist" style="--n:${Math.min(n, 12)}">
-    <div class="hd"><h3 class="num">${date(h.date)}</h3><span class="num">${h.cost != null ? `Rp${num(h.cost)}` : ''}</span></div>
-    <p class="mute small num">${[h.km != null && `${num(h.km)} km`, esc(h.place)].filter(Boolean).join(', ')}</p>
-    <ul>${h.items.map((id) => `<li>${esc(name(h, id))}</li>`).join('')}</ul>${h.note ? `<p class="mute">${esc(h.note)}</p>` : ''}
-    <button class="link" data-act="edit-log" data-id="${h.id}">Ubah catatan</button></li>`).join('')}</ul>`
-    : '<div class="empty">Belum ada catatan. Setiap servis yang Anda catat akan muncul di sini, dan jadwal berikutnya dihitung ulang otomatis.<br><button class="btn" data-act="log">Catat servis pertama</button></div>'}`;
+  const [last] = hs, { odo } = state.car, year = today().slice(0, 4);
+  const paid = hs.filter((h) => h.date.startsWith(year) && h.cost != null), since = odo != null && last.km != null && odo >= last.km ? odo - last.km : null;
+  const stats = [['Jarak sejak itu', since == null ? '–' : `${num(since)} km`], [`Biaya ${year}`, paid.length ? `Rp${num(paid.reduce((s, h) => s + h.cost, 0))}` : 'Belum diisi'], ['Servis tercatat', `${hs.length} kali`]];
+  const entry = (h, n) => {
+    const prev = h.km == null ? null : hs.slice(hs.indexOf(h) + 1).find((x) => x.km != null), gap = prev ? h.km - prev.km : 0, [d, m] = date(h.date).split(' ');
+    return `<li class="visit" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div>
+      <article><div class="hd"><div><h3 class="num">${h.km != null ? `${num(h.km)} km` : 'Kilometer tidak dicatat'}</h3><p class="mute small num"><span class="sr">${date(h.date)}. </span>${esc(h.place) || 'Bengkel tidak dicatat'}</p></div>
+        ${h.cost != null ? `<p class="cost num">Rp${num(h.cost)}</p>` : ''}</div>
+      <ul class="jobs">${h.items.map((id) => `<li>${icon(name(h, id))}${esc(name(h, id))}</li>`).join('')}</ul>
+      ${h.note ? `<p class="note">${esc(h.note)}</p>` : ''}
+      <div class="ft"><span class="mute small num">${gap > 0 ? `${num(gap)} km dari servis sebelumnya` : ''}</span><button class="link" data-act="edit-log" data-id="${h.id}" aria-label="Ubah catatan ${date(h.date)}">Ubah</button></div></article></li>`;
+  };
+  const years = [...new Set(hs.map((h) => h.date.slice(0, 4)))];
+  return `${head}<div class="panel sum"><div><p class="lab">Servis terakhir</p><p class="big num">${ago(diffDays(today(), last.date))}</p><p class="when num">${date(last.date)}${last.place ? `, ${esc(last.place)}` : ''}</p></div>
+    <dl class="num">${stats.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl></div>
+  ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${hs.filter((h) => h.date.startsWith(y)).map((h) => entry(h, hs.indexOf(h))).join('')}</ol></section>`).join('')}`;
 }
 
 let tire = 0, spin = 0;
@@ -159,34 +170,61 @@ function tireSVG() {
   <g class="wheel" style="--spin:${spin}deg"><circle cx="150" cy="168" r="146" fill="#1b222b"/><circle cx="150" cy="168" r="142" fill="none" stroke="#4b5661" stroke-width="8" stroke-dasharray="9 5"/>
   <circle cx="150" cy="168" r="96" fill="#aeb8c2"/><circle cx="150" cy="168" r="86" fill="#5f6c79"/>
   ${Array.from({ length: 10 }, (_, a) => `<path d="M141 168L145 83H155L159 168Z" fill="#e3e9ee" transform="rotate(${a * 36} 150 168)"/>`).join('')}<circle cx="150" cy="168" r="24" fill="#f3f6f8"/></g>
+  <g class="dim ${tire === 1 ? 'on' : ''}" data-dim="1"><path d="M9 158H51M9 150v16M51 150v16"/></g><g class="dim ${tire === 3 ? 'on' : ''}" data-dim="3"><path d="M58 158H242M58 148v20M242 148v20"/></g>
   <text><textPath href="#arc" startOffset="50%">${t(0, '175')}/${t(1, '65')} ${t(2, 'R')}${t(3, '14')} ${t(4, '82')}${t(5, 'T')}</textPath></text></svg>`;
 }
-const tireExp = () => `<h3>${TIRE[tire].title}</h3><p>${TIRE[tire].text}</p>`;
+const tireExp = () => `<b class="num">${TIRE[tire].code}</b><div><h2>${TIRE[tire].title}</h2><p>${TIRE[tire].text}</p></div>`;
 const tireBox = () => `${tireSVG()}<div><div class="codes">${TIRE.map((t, i) => `<button data-act="tire" data-i="${i}" aria-pressed="${i === tire}" aria-label="${t.code}, ${t.title}">${t.code}</button>`).join('')}</div>
   <div class="exp" aria-live="polite">${tireExp()}</div></div>`;
 function pickTire(i) {
   spin += (i - tire) * 72; tire = i;
   $('.wheel').style.setProperty('--spin', `${spin}deg`);
   document.querySelectorAll('[data-t]').forEach((e) => e.classList.toggle('on', Number(e.dataset.t) === i));
+  document.querySelectorAll('[data-dim]').forEach((e) => e.classList.toggle('on', Number(e.dataset.dim) === i));
   document.querySelectorAll('.codes button').forEach((e, n) => e.setAttribute('aria-pressed', n === i));
   const x = $('.exp'); x.innerHTML = tireExp();
   if (!calm()) x.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE });
 }
-function guide() {
-  return `<h1>Panduan</h1>
-  <section><div class="head"><h2>Membaca kode ban 175/65 R14 82T</h2></div><div class="tyre" id="tyre">${tireBox()}</div></section>
-  <section><div class="head"><h2>Oli dan cairan</h2></div><div class="fluids">${FLUIDS.map((f) => `<div class="fluid"><h3>${f.name}</h3><p class="mute">${f.use}</p><div class="photos">${f.photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div></div>`).join('')}</div></section>
-  <section><div class="head"><h2>Kapan cairan diganti</h2></div><p class="mute" style="margin-bottom:12px">Banyak mobil rusak bukan karena umur, tapi karena cairan jarang diganti. Cairan punya umur pakai, jadi jangan menunggu habis atau rusak.</p>
-  <div class="box">${TIPS.map((t) => `<details name="tips"><summary>${t.name}</summary><div class="in"><p>${t.use}</p><dl class="kv num">${t.rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><p class="warn">${t.warn}</p></div></details>`).join('')}</div>
-  <p class="small mute" style="margin-top:12px">Sumber: <a href="${TIPS_SOURCE}" target="_blank" rel="noopener">Komunitas Honda Brio Club Indonesia</a>. Selalu utamakan buku manual mobil Anda.</p></section>`;
+const GUIDES = { ban: 'Kode ban', cairan: 'Oli dan cairan' };
+// Hubungan tips dengan foto dan item jadwal, supaya panduan bisa menampilkan kondisi mobil ini.
+const LINKS = { 'Oli Mesin': ['Oli Mesin', 's19', 's20'], 'Air Radiator / Coolant': ['Air Radiator', 's25'], 'Minyak Rem': ['Minyak Rem', 's8'], 'Oli Transmisi': ['Oli Transmisi', 's23', 's24'], 'Power Steering': ['', 's10'], 'Oli Kompresor AC': ['', 's16'] };
+const AXIS = 80000;
+function rangeRow([label, text]) {
+  const m = /([\d.]+)(?: – ([\d.]+))? km/.exec(text), n = (x) => Number(x.replaceAll('.', '')) / AXIS * 100;
+  const a = m && n(m[1]), b = m && (m[2] ? n(m[2]) : a);
+  return `<div class="rg"><dt>${label}</dt><dd>${text}</dd>${m ? `<span class="tr" aria-hidden="true"><i class="${a === b ? 'pt' : ''}" style="left:${a}%;width:${b - a}%"></i></span>` : ''}</div>`;
+}
+function fluidCard(t, n) {
+  const [photo, ...ids] = LINKS[t.name] || [''], photos = FLUIDS.find((f) => f.name === photo)?.photos || [];
+  const mine = results().filter((r) => ids.includes(r.item.id) && r.status !== 'unset')[0], isKm = ([, x]) => / km/.test(x), km = t.rows.filter(isKm), rest = t.rows.filter((x) => !isKm(x)), [lab, val] = t.rows[0];
+  return `<details name="tips" class="fl" style="--n:${n}" ${n ? '' : 'open'}><summary>${photos.length ? `<img src="${photos[0].src}" alt="" width="60" height="60">` : `<span class="th" aria-hidden="true">${icon(t.name === 'Air Wiper' ? 'cairan' : t.name === 'Power Steering' ? 'ban' : t.name)}</span>`}
+    <span class="tt"><b>${t.name}</b><span class="mute num">${/^(Ganti|Cek)/.test(lab) ? '' : `${lab}: `}${val}</span></span></summary>
+    <div class="in"><p>${t.use}</p>
+    ${mine ? `<button class="mine" data-act="item" data-id="${mine.item.id}">${ring(mine)}<span><span class="small mute">Di mobil Anda</span><b class="left ${mine.status} num">${leftText(mine)}</b></span></button>` : ''}
+    ${km.length ? `<dl class="rgs num">${km.map(rangeRow).join('')}</dl><p class="ax num" aria-hidden="true"><span>0</span><span>40.000</span><span>80.000 km</span></p>` : ''}
+    ${rest.length ? `<dl class="rgs num">${rest.map(rangeRow).join('')}</dl>` : ''}
+    <p class="warn">${t.warn}</p>
+    ${photos.length ? `<div class="photos">${photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>` : ''}</div></details>`;
+}
+function guide(f) {
+  const keys = Object.keys(GUIDES);
+  return `<div class="head"><h1>Panduan</h1><div class="seg" style="--i:${keys.indexOf(f)}"><i class="ind" aria-hidden="true"></i>${keys.map((k) => `<a href="#panduan/${k}" ${k === f ? 'aria-current="true"' : ''}>${GUIDES[k]}</a>`).join('')}</div></div>
+  ${f === 'ban' ? `<div class="panel tyre" id="tyre">${tireBox()}</div><p class="mute lead">Kode ini tercetak di dinding samping ban. Ketuk tiap bagian untuk melihat artinya.</p>`
+    : `<p class="mute lead">Banyak mobil rusak bukan karena umur, tapi karena cairan jarang diganti. Cairan punya umur pakai, jadi jangan menunggu habis atau rusak.</p>
+  <div class="fls">${[TIPS.slice(0, 4), TIPS.slice(4)].map((col, c) => `<div>${col.map((t, i) => fluidCard(t, c * 4 + i)).join('')}</div>`).join('')}</div>
+  <p class="small mute lead">Sumber: <a href="${TIPS_SOURCE}" target="_blank" rel="noopener">Komunitas Honda Brio Club Indonesia</a>. Selalu utamakan buku manual mobil Anda.</p>`}`;
 }
 
 /* ---------- navigasi ---------- */
 const NAV = [['beranda', 'Beranda', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['jadwal', 'Jadwal', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
   ['riwayat', 'Riwayat', '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'], ['panduan', 'Panduan', '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>']];
-const route = () => { const [p, f] = location.hash.slice(1).split('/'); return { p: NAV.some((n) => n[0] === p) ? p : 'beranda', f: Object.hasOwn(FILTERS, f ?? '') ? f : 'semua' }; };
+const SUBS = { jadwal: FILTERS, panduan: GUIDES };
+function route() {
+  const [a, b = ''] = location.hash.slice(1).split('/'), p = NAV.some((n) => n[0] === a) ? a : 'beranda', subs = SUBS[p] || {};
+  return { p, f: Object.hasOwn(subs, b) ? b : Object.keys(subs)[0] || '' };
+}
 $('#nav').innerHTML = `<i class="ind" aria-hidden="true"></i>${NAV.map(([k, l, i]) => `<a href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</a>`).join('')}`;
-const PAGES = { beranda: home, jadwal: () => schedule(route().f), riwayat: historyPage, panduan: guide };
+const PAGES = { beranda: home, jadwal: () => schedule(route().f), riwayat: historyPage, panduan: () => guide(route().f) };
 const pos = (p) => NAV.findIndex((n) => n[0] === p);
 let page = route().p, filter = route().f;
 
@@ -236,13 +274,16 @@ function navigate() {
   const { p, f } = route(), moved = p !== page;
   if (!moved && f === filter) return;
   document.documentElement.dataset.go = moved ? (pos(p) > pos(page) ? 'maju' : 'mundur') : 'saring';
-  const chips = $('.chips')?.scrollLeft || 0;
+  const chips = $('.chips')?.scrollLeft || 0, seg = moved ? null : $('.seg')?.style.getPropertyValue('--i');
   page = p; filter = f;
   const swap = () => {
     if (moved) query = '';
-    render(moved);
+    render(moved || p === 'panduan');
     if (moved) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
-    else if ($('.chips')) { $('.chips').scrollLeft = chips; const c = $('.chips [aria-current]'); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    else if (seg != null && $('.seg')) {
+      const i = $('.seg .ind'); $('.seg [aria-current]').focus({ preventScroll: true });
+      if (!calm()) i.animate([{ transform: `translateX(${seg * 100}%)` }, { transform: `translateX(${$('.seg').style.getPropertyValue('--i') * 100}%)` }], { duration: 450, easing: EASE });
+    } else if ($('.chips')) { $('.chips').scrollLeft = chips; const c = $('.chips [aria-current]'); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   };
   if (!document.startViewTransition || calm()) return swap();
   const vt = document.startViewTransition(swap);
