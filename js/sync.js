@@ -1,5 +1,5 @@
 // Komunikasi dengan Google Apps Script (apps-script/Servisku.gs).
-import { merge, normalize, canonical } from './logic.js?v=5';
+import { merge, normalize, canonical } from './logic.js?v=6';
 
 const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/)?(?:macros\/)?(?:[\w.-]+\/)?(?:macros\/)?s\/[\w-]+\/exec$/;
 export const validUrl = (u) => URL_RE.test(u);

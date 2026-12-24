@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=5';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=5';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=5';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=6';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=6';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=6';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -104,26 +104,48 @@ function dialSVG(p) {
   <g class="ticks">${ticks}</g><g class="needle" style="--a:${ang(p ?? 0)}deg"><path d="M97.5 60L100 30L102.5 60Z"/></g></svg>`;
 }
 
+// Lampu indikator: menyala menurut kondisi terburuk di kelompoknya, padam bila belum ada yang tercatat.
+const LAMPS = [['Oli', /oli mesin|filter oli/i, 'oli'], ['Rem', /rem\b/i, 'rem'], ['Ban', /\bban\b|spooring|balancing|angin/i, 'ban'], ['AC', /\bAC\b|kabin/, 'AC'], ['Aki', /\baki\b|battery/i, 'aki'], ['Radiator', /coolant|radiator|thermostat/i, 'radiator']];
+const lampItems = (i) => results().filter((r) => LAMPS[i][1].test(r.item.name));
+const lamps = () => `<div class="lamps">${LAMPS.map(([name, , ic], i) => {
+  const st = lampItems(i)[0]?.status || 'unset';
+  return `<button class="lamp ${st}" style="--n:${i}" data-act="lamp" data-i="${i}" aria-label="${name}: ${LABEL[st]}"><span>${icon(ic)}</span>${name}</button>`;
+}).join('')}</div>`;
+
+/** Jadwal terdekat yang masih aman, digabung bila jatuh tempo di hari yang sama. */
+function upcoming(rs) {
+  const groups = new Map();
+  for (const r of rs.filter((x) => x.status === 'ok')) { const k = r.dueDate || `km${r.dueKm}`; if (groups.has(k)) groups.get(k).push(r); else if (groups.size < 4) groups.set(k, [r]); }
+  return [...groups.values()].map((g, n) => {
+    const [a] = g, [d, m] = a.dueDate ? date(a.dueDate).split(' ') : [];
+    return `<li class="up" style="--n:${n}"><div class="when-b num" aria-hidden="true">${d ? `<b>${d}</b>${m}` : `<svg viewBox="0 0 24 24">${PATHS.odo}</svg>`}</div><div><p class="left ok num">${a.dueDate ? `<span class="sr">${date(a.dueDate)}. </span>${span(a.daysLeft)} lagi${a.daysLeft > 330 ? `<span aria-hidden="true">, ${a.dueDate.slice(0, 4)}</span>` : ''}` : leftText(a)}</p>
+      <ul>${g.map((r) => `<li><button class="open" data-act="item" data-id="${r.item.id}">${icon(r.item.name)}<span>${esc(r.item.name)}</span></button></li>`).join('')}</ul></div></li>`;
+  }).join('');
+}
+
 function home() {
-  const rs = results(), c = count(rs), due = rs.filter((r) => r.status === 'over' || r.status === 'soon');
-  const next = rs.filter((r) => r.status === 'ok').slice(0, 5), first = rs[0], { car } = state;
+  const rs = results(), c = count(rs), last = [...state.history].sort((a, b) => b.date.localeCompare(a.date) || (b.km ?? 0) - (a.km ?? 0))[0], due = rs.filter((r) => r.status === 'over' || r.status === 'soon');
+  const next = upcoming(rs), first = rs[0], { car } = state, since = last?.km != null && car.odo >= last.km ? car.odo - last.km : null;
   const has = first && first.status !== 'unset';
   const title = c.over ? `${c.over} perawatan sudah lewat jadwal` : has ? first.item.name : 'Belum ada servis tercatat';
   const when = c.over ? `Paling lama: ${esc(first.item.name)}, ${leftText(first).toLowerCase()}` : has ? `${leftText(first)}, ${dueText(first)}` : 'Catat servis pertama untuk mulai menghitung.';
   const tracked = c.over + c.soon + c.ok, pct = tracked ? Math.round(((c.ok + c.soon) / tracked) * 100) : null;
   const wheel = '0123456789'.split('').map((d) => `<i>${d}</i>`).join('');
   const digits = car.odo == null ? '<b>–</b>'.repeat(6) : [...String(car.odo).padStart(6, '0')].map((d, i) => `<b><span class="roll" data-d="${d}" style="--d:${d};--i:${i}">${wheel}</span></b>`).join('');
+  const dueIds = due.map((r) => r.item.id).join(' ');
   return `<div class="cluster">
     <div class="dial" role="img" aria-label="${pct == null ? 'Belum ada perawatan yang dihitung' : `${pct} persen perawatan tercatat masih sesuai jadwal`}">${dialSVG(pct)}
       <p class="pct"><b class="num" ${pct == null ? '' : `data-count="${pct}"`}>${pct ?? '–'}</b>${pct == null ? '' : '<span>%</span>'}</p><p class="cap">sesuai jadwal</p></div>
     <div class="say"><p class="lab">${esc(car.name)}${car.plate ? `<span class="plate">${esc(car.plate)}</span>` : ''}</p><h1>${esc(title)}</h1><p class="when num">${when}</p>
-      <div class="st-act"><button class="btn lit" data-act="log">Catat servis</button><button class="btn ghost" data-act="ics">Pasang ke kalender</button></div></div>
-    <div class="odo"><p class="lab">Odometer</p><div class="digits" role="img" aria-label="${car.odo == null ? 'Belum diisi' : `${num(car.odo)} kilometer`}">${digits}<span>km</span></div>
-      <button class="btn ghost" data-act="odo">${car.odo == null ? 'Isi odometer' : 'Perbarui'}</button></div>
+      ${lamps()}</div>
+    <div class="odo"><div><p class="lab">Odometer</p><div class="digits" role="img" aria-label="${car.odo == null ? 'Belum diisi' : `${num(car.odo)} kilometer`}">${digits}<span>km</span></div></div>
+      <div class="st-act"><button class="btn ghost" data-act="odo">${car.odo == null ? 'Isi odometer' : 'Perbarui'}</button><button class="btn lit" data-act="log">Catat servis</button></div></div>
   </div>
-  <div class="tally num">${Object.keys(c).map((k, i) => `<a class="${k}" href="#jadwal/${k}" style="--n:${i}"><b data-count="${c[k]}">${c[k]}</b>${LABEL[k]}</a>`).join('')}</div>
-  <section><div class="head"><h2>Perlu dikerjakan</h2></div>${due.length ? list(due) : '<p class="empty">Tidak ada yang mendesak. Semua perawatan yang tercatat masih dalam jadwal.</p>'}</section>
-  ${next.length ? `<section><div class="head"><h2>Berikutnya</h2><a href="#jadwal">Lihat semua jadwal</a></div>${list(next)}</section>` : ''}`;
+  <div class="tally num"><div class="mix" aria-hidden="true">${Object.keys(c).map((k, i) => (c[k] ? `<i class="${k}" style="flex-grow:${c[k]};--n:${i}"></i>` : '')).join('')}</div>${Object.keys(c).map((k, i) => `<a class="${k}" href="#jadwal/${k}" style="--n:${i}"><b data-count="${c[k]}">${c[k]}</b>${LABEL[k]}</a>`).join('')}</div>
+  <section><div class="head"><h2>Perlu dikerjakan</h2>${due.length > 1 ? `<button class="link" data-act="log" data-ids="${dueIds}">Catat semua sekaligus</button>` : ''}</div>
+    ${due.length ? cards(due).replace('class="cards"', `class="cards slide${due.length > 1 ? '' : ' one'}" ${due.length > 1 ? 'tabindex="0" role="group" aria-label="Perawatan yang perlu dikerjakan"' : ''}`) : `<div class="clear"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" pathLength="1"/><path d="M15 25l6.5 6.5L34 18" pathLength="1"/></svg><div><h3>${c.ok ? 'Semua beres' : 'Belum ada yang bisa dihitung'}</h3><p class="mute">${c.ok ? 'Perawatan yang tercatat masih dalam jadwal.' : 'Catat servis terakhir mobil Anda untuk memulai.'}</p></div></div>`}</section>
+  ${next ? `<section><div class="head"><h2>Berikutnya</h2><button class="link" data-act="ics">Pasang ke kalender</button></div><ul class="ups">${next}</ul><a class="btn more" href="#jadwal">Lihat semua jadwal</a></section>` : ''}
+  ${last ? `<section><h2>Servis terakhir</h2><a class="lastv" href="#riwayat">${badge(WRENCH)}<span><b class="num">${date(last.date)}${last.place ? `, ${esc(last.place)}` : ''}</b><span class="mute num">${last.items.length} perawatan, ${ago(diffDays(today(), last.date)).toLowerCase()}${since ? `. Sudah ${num(since)} km sejak itu` : ''}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></section>` : ''}`;
 }
 
 let query = '';
@@ -412,11 +434,11 @@ const getStr = (fd, k) => String(fd.get(k) || '').trim();
 const SAVE = '<button class="btn pri save">Simpan</button>';
 const yesterday = () => addDays(today(), -1);
 
-function logDialog(id, rec) {
-  const chosen = new Set(rec ? rec.items : id ? [id] : []);
+function logDialog(id, rec, ids = id ? [id] : []) {
+  const chosen = new Set(rec ? rec.items : ids);
   const rs = [...results()].sort((a, b) => chosen.has(b.item.id) - chosen.has(a.item.id));
   const seen = new Set(rs.map((r) => r.item.id));
-  const extra = (rec?.items || (id ? [id] : [])).filter((x) => !seen.has(x)).map((x) => ({ id: x, name: state.items.find((i) => i.id === x)?.name || rec?.names[x] || 'Perawatan terhapus' }));
+  const extra = (rec?.items || ids).filter((x) => !seen.has(x)).map((x) => ({ id: x, name: state.items.find((i) => i.id === x)?.name || rec?.names[x] || 'Perawatan terhapus' }));
   const opt = (i, r) => `<li><label class="ck"><input type="checkbox" name="items" value="${i.id}" ${chosen.has(i.id) ? 'checked' : ''}><span class="ic" aria-hidden="true">${icon(i.name)}</span><span class="nm">${esc(i.name)}${r && r.status !== 'unset' ? `<span class="left ${r.status} num">${leftText(r)}</span>` : ''}</span><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" pathLength="1"/></svg></label></li>`;
   const places = [...new Set(state.history.map((h) => h.place).filter(Boolean))];
   open(rec ? 'Ubah catatan servis' : 'Catat servis', `
@@ -595,7 +617,11 @@ function acceptLink() {
 const ACT = {
   close: dismiss, 'ask-yes': () => reply(true), 'ask-no': () => reply(false),
   qdate: (d) => { $('[name=date]', dlg).value = d.d; dirty = true; markDate(); },
-  log: (d) => logDialog(d.id),
+  log: (d) => logDialog(d.id, undefined, d.ids?.split(' ')),
+  lamp: (d) => {
+    const rs = lampItems(d.i), [name, , ic] = LAMPS[d.i], st = rs[0]?.status || 'unset';
+    open(name, rs.length ? list(rs) : '<p class="mute">Tidak ada perawatan aktif di kelompok ini.</p>', '', null, { lead: `<span class="bdg st ${st}" aria-hidden="true">${icon(ic)}</span>`, sub: rs.length ? `${rs.length} perawatan, ${LABEL[st].toLowerCase()}` : '' });
+  },
   'edit-log': (d) => logDialog(null, state.history.find((h) => h.id === d.id)),
   'del-log': async (d) => { if (await ask('Hapus catatan servis ini?', 'Jadwal berikutnya akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.history = state.history.filter((h) => h.id !== d.id); dlg.close(); save('Catatan dihapus.'); } },
   item: (d) => itemDialog(d.id), add: () => itemDialog(),
