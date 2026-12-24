@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=4';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=4';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=4';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=5';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=5';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=5';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -30,7 +30,10 @@ function write() {
 function save(msg) {
   state = stamp(saved, state, Date.now());
   if (write() && msg) toast(msg);
-  render(); syncSoon();
+  // Di halaman jadwal, tunggu dialog tertutup lalu biarkan kartu meluncur ke kelompok barunya.
+  if (page === 'jadwal' && document.startViewTransition && !calm()) setTimeout(() => { if (page === 'jadwal' && !dlg.open) { document.documentElement.dataset.go = 'saring'; transit(() => render(), true); } else render(); }, 520);
+  else render();
+  syncSoon();
 }
 let toastT;
 function toast(m) {
@@ -125,17 +128,61 @@ function home() {
 
 let query = '';
 const FILTERS = { semua: 'Semua', ...LABEL, nonaktif: 'Nonaktif' };
-function scheduleRows(f) {
-  const q = query.trim().toLowerCase();
-  const rs = (f === 'nonaktif' ? state.items.filter((i) => !i.active).map((i) => evaluate(i, state, today())) : results().filter((r) => f === 'semua' || r.status === f))
-    .filter((r) => r.item.name.toLowerCase().includes(q));
-  if (rs.length) return list(rs);
-  return `<p class="empty">${q ? `Tidak ada perawatan yang cocok dengan “${esc(query)}”.` : f === 'nonaktif' ? 'Tidak ada perawatan nonaktif. Nonaktifkan perawatan yang tidak berlaku untuk mobil Anda, misalnya transmisi matic pada mobil manual.' : 'Tidak ada perawatan di kelompok ini.'}</p>`;
+const isMonth = (f) => /^\d{4}-(0[1-9]|1[0-2])$/.test(f);
+const monthName = (ym, o) => new Intl.DateTimeFormat('id-ID', { ...o, timeZone: 'UTC' }).format(new Date(`${ym}-01T00:00:00Z`));
+
+function meter(label, left, size, warn, unit) {
+  const tone = left < 0 ? 'over' : left <= Math.min(warn, size * 0.2) ? 'soon' : 'ok', used = Math.max(3, Math.min(100, (1 - left / size) * 100));
+  const text = left < 0 ? `lewat ${num(-left)} ${unit}` : left === 0 && unit === 'hari' ? 'hari ini' : `${num(left)} ${unit} lagi`;
+  return `<div class="mt"><span>${label}</span><b class="left ${tone}">${text}</b><span class="mb" aria-hidden="true"><i class="${tone}" style="width:${used}%"></i></span></div>`;
 }
+function card(r, n) {
+  const { item: i, last } = r, { warnDays, warnKm } = state.settings;
+  const hint = i.km && last && r.kmLeft == null ? (last.km == null ? 'Km servis terakhir belum dicatat' : 'Odometer belum diisi') : '';
+  return `<li class="card ${r.status}" data-card="${i.id}" style="--n:${Math.min(n, 10)}"><div class="ct">${ring(r)}<div><button class="open" data-act="item" data-id="${i.id}">${esc(i.name)}</button><p class="meta num">${esc(every(i))}</p></div></div>
+    <div class="mts num">${r.daysLeft != null ? meter('Waktu', r.daysLeft, i.days, warnDays, 'hari') : ''}${r.kmLeft != null ? meter('Jarak', r.kmLeft, i.km, warnKm, 'km') : ''}${hint ? `<p class="meta">${hint}</p>` : ''}</div>
+    <div class="cf"><p class="meta num">Jatuh tempo<br><b>${dueText(r)}</b></p><button class="btn done" data-act="log" data-id="${i.id}" aria-label="Catat servis ${esc(i.name)}">Catat</button></div></li>`;
+}
+const cards = (rs, n0 = 0) => `<ul class="cards">${rs.map((r, n) => card(r, n0 + n)).join('')}</ul>`;
+const group = (title, rs, n0) => `<section class="grp"><h2>${title} <span class="mute num">${rs.length}</span></h2>${cards(rs, n0)}</section>`;
+
+function scheduleRows(f) {
+  const q = query.trim().toLowerCase(), hit = (r) => r.item.name.toLowerCase().includes(q);
+  if (f === 'nonaktif') {
+    const rs = state.items.filter((i) => !i.active).map((i) => evaluate(i, state, today())).filter(hit);
+    if (rs.length) return list(rs);
+  }
+  const rs = f === 'nonaktif' ? [] : results().filter((r) => hit(r) && (f === 'semua' || r.status === f || (isMonth(f) && r.daysLeft >= 0 && r.dueDate?.startsWith(f))));
+  if (!rs.length) return `<p class="empty">${q ? `Tidak ada perawatan yang cocok dengan “${esc(query)}”.` : f === 'nonaktif' ? 'Tidak ada perawatan nonaktif. Nonaktifkan perawatan yang tidak berlaku untuk mobil Anda, misalnya transmisi matic pada mobil manual.' : 'Tidak ada perawatan di kelompok ini.'}</p>`;
+  if (isMonth(f)) return group(monthName(f, { month: 'long', year: 'numeric' }), rs, 0);
+  let n = 0;
+  return Object.keys(LABEL).map((k) => {
+    const part = rs.filter((r) => r.status === k), n0 = n; n += part.length;
+    if (!part.length) return '';
+    if (k !== 'unset') return group(LABEL[k], part, n0);
+    return `<details class="grp un" ${f === 'unset' || q || part.length === rs.length ? 'open' : ''}><summary><span><b>${LABEL.unset} <span class="mute num">${part.length}</span></b><span class="mute small">Catat servis terakhirnya supaya jadwalnya mulai dihitung</span></span></summary>${list(part)}</details>`;
+  }).join('');
+}
+
+/** Grafik 12 bulan: satu kotak untuk tiap perawatan yang jatuh tempo pada bulan itu. */
+function monthPanel(f) {
+  const rs = results().filter((r) => r.dueDate), late = rs.filter((r) => r.daysLeft < 0), [y, m] = today().split('-').map(Number);
+  if (!rs.length) return '';
+  const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(y, m - 1 + i, 1)).toISOString().slice(0, 7); return { d, rs: rs.filter((r) => r.daysLeft >= 0 && r.dueDate.startsWith(d)) }; });
+  const top = months.reduce((a, b) => (b.rs.length > a.rs.length ? b : a)), next = months.find((x) => x.rs.length), after = rs.length - late.length - months.reduce((a, x) => a + x.rs.length, 0);
+  const col = (href, label, items, cls, name, i) => { const inner = `<span class="cnt">${items.length || ''}</span><span class="stk">${items.slice(0, 7).map((_, k) => `<i style="--k:${k}"></i>`).join('')}</span><span class="ml">${label}</span>`;
+    return items.length ? `<a class="mon ${cls}" style="--n:${i}" href="#jadwal/${href}" ${f === href ? 'aria-current="true"' : ''} aria-label="${name}, ${items.length} perawatan">${inner}</a>` : `<span class="mon nil" style="--n:${i}">${inner}</span>`; };
+  return `<div class="panel plan"><p class="lab">12 bulan ke depan</p><p class="ph">${next ? `Berikutnya ${monthName(next.d, { month: 'long' })}, ${next.rs.length} perawatan` : 'Tidak ada jatuh tempo terdekat'}</p>
+    <div class="mons num">${col('over', 'Lewat', late, 'late', 'Terlambat', 0)}${months.map((x, i) => col(x.d, monthName(x.d, { month: 'short' }), x.rs, x === top ? 'peak' : '', monthName(x.d, { month: 'long', year: 'numeric' }), i + 1)).join('')}</div>
+    <p class="small pn">${[after > 0 && `${after} perawatan lain jatuh tempo sesudahnya.`, 'Yang hanya berdasarkan km tidak tampil di grafik.'].filter(Boolean).join(' ')}</p></div>`;
+}
+
 function schedule(f) {
+  const c = count(results()), n = { semua: results().length, ...c, nonaktif: state.items.filter((i) => !i.active).length };
   return `<div class="head"><h1>Jadwal perawatan</h1><button class="btn" data-act="add">Tambah perawatan</button></div>
-  <div class="tools"><input type="search" id="q" placeholder="Cari, misalnya oli atau rem" aria-label="Cari perawatan" value="${esc(query)}">
-  <div class="chips">${Object.entries(FILTERS).map(([k, v]) => `<a href="#jadwal/${k}" ${k === f ? 'aria-current="true"' : ''}>${v}</a>`).join('')}</div></div>
+  ${monthPanel(f)}
+  <div class="tools"><label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" id="q" placeholder="Cari, misalnya oli atau rem" aria-label="Cari perawatan" value="${esc(query)}"></label>
+  <div class="chips">${Object.entries(FILTERS).map(([k, v]) => `<a class="${k}" href="#jadwal/${k}" ${k === f ? 'aria-current="true"' : ''}>${v} <span class="num">${n[k]}</span></a>`).join('')}</div></div>
   <div id="rows">${scheduleRows(f)}</div>`;
 }
 
@@ -201,7 +248,7 @@ function fluidCard(t, n) {
     <span class="tt"><b>${t.name}</b><span class="mute num">${/^(Ganti|Cek)/.test(lab) ? '' : `${lab}: `}${val}</span></span></summary>
     <div class="in"><p>${t.use}</p>
     ${mine ? `<button class="mine" data-act="item" data-id="${mine.item.id}">${ring(mine)}<span><span class="small mute">Di mobil Anda</span><b class="left ${mine.status} num">${leftText(mine)}</b></span></button>` : ''}
-    ${km.length ? `<dl class="rgs num">${km.map(rangeRow).join('')}</dl><p class="ax num" aria-hidden="true"><span>0</span><span>40.000</span><span>80.000 km</span></p>` : ''}
+    ${km.length ? `<dl class="rgs num">${km.map(rangeRow).join('')}</dl><p class="ax num" aria-hidden="true"><span>0</span><span>40.0</span><span>80.0 km</span></p>` : ''}
     ${rest.length ? `<dl class="rgs num">${rest.map(rangeRow).join('')}</dl>` : ''}
     <p class="warn">${t.warn}</p>
     ${photos.length ? `<div class="photos">${photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>` : ''}</div></details>`;
@@ -221,7 +268,7 @@ const NAV = [['beranda', 'Beranda', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'],
 const SUBS = { jadwal: FILTERS, panduan: GUIDES };
 function route() {
   const [a, b = ''] = location.hash.slice(1).split('/'), p = NAV.some((n) => n[0] === a) ? a : 'beranda', subs = SUBS[p] || {};
-  return { p, f: Object.hasOwn(subs, b) ? b : Object.keys(subs)[0] || '' };
+  return { p, f: Object.hasOwn(subs, b) || (p === 'jadwal' && isMonth(b)) ? b : Object.keys(subs)[0] || '' };
 }
 $('#nav').innerHTML = `<i class="ind" aria-hidden="true"></i>${NAV.map(([k, l, i]) => `<a href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</a>`).join('')}`;
 const PAGES = { beranda: home, jadwal: () => schedule(route().f), riwayat: historyPage, panduan: () => guide(route().f) };
@@ -283,12 +330,23 @@ function navigate() {
     else if (seg != null && $('.seg')) {
       const i = $('.seg .ind'); $('.seg [aria-current]').focus({ preventScroll: true });
       if (!calm()) i.animate([{ transform: `translateX(${seg * 100}%)` }, { transform: `translateX(${$('.seg').style.getPropertyValue('--i') * 100}%)` }], { duration: 450, easing: EASE });
-    } else if ($('.chips')) { $('.chips').scrollLeft = chips; const c = $('.chips [aria-current]'); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+    } else if ($('.chips')) { $('.chips').scrollLeft = chips; const c = $('.chips [aria-current]') || $('.mon[aria-current]'); if (!c) return; c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
   };
   if (!document.startViewTransition || calm()) return swap();
-  const vt = document.startViewTransition(swap);
+  transit(swap, !moved && p === 'jadwal');
+}
+/** Jalankan view transition. glide: tiap kartu jadwal meluncur dari posisi lama ke posisi barunya. */
+function transit(swap, glide) {
+  const tag = () => document.querySelectorAll('[data-card]').forEach((e) => {
+    const b = e.getBoundingClientRect();
+    if (b.bottom > 0 && b.top < innerHeight) { e.style.viewTransitionName = `kartu-${e.dataset.card}`; e.style.viewTransitionClass = 'kartu'; }
+  });
+  const untag = () => document.querySelectorAll('[data-card]').forEach((e) => { e.style.viewTransitionName = ''; });
+  if (glide) tag();
+  const vt = document.startViewTransition(() => { swap(); if (glide) tag(); });
   running = vt;
-  vt.ready.catch(() => {}); vt.finished.catch(() => {}).finally(() => { if (running === vt) running = null; });
+  vt.ready.catch(() => {});
+  vt.finished.catch(() => {}).finally(() => { if (running === vt) { running = null; untag(); } });
 }
 addEventListener('hashchange', () => { if (!acceptLink()) navigate(); });
 // Selama transisi, sentuhan ditangkap lapisan transisi. Teruskan ke tombol di bawahnya supaya tidak ada ketukan yang hilang.
@@ -297,32 +355,77 @@ addEventListener('pointerdown', (e) => { dropped = !!running && e.target === doc
 addEventListener('click', (e) => { if (dropped && e.target === document.documentElement) { dropped = false; document.elementFromPoint(e.clientX, e.clientY)?.closest('a,button,summary,input,label')?.click(); } }, true);
 
 /* ---------- dialog ---------- */
-const dlg = $('#dlg');
-let onSubmit = null;
-function open(title, body, foot, submit, cls = '') {
-  onSubmit = submit; dlg.className = cls;
-  dlg.innerHTML = `<form novalidate><div class="dh"><h2 id="dlg-title">${esc(title)}</h2><button type="button" class="iconbtn" data-act="close" aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="db">${body}<p class="err" role="alert"></p></div>${foot ? `<div class="df">${foot}</div>` : ''}</form>`;
+const dlg = $('#dlg'), askDlg = $('#ask');
+let onSubmit = null, dirty = false;
+const badge = (svg, cls = '') => `<span class="bdg ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24">${svg}</svg></span>`;
+const PATHS = { car: '<path d="M4 16v-3.5l2-5A2 2 0 0 1 7.9 6h8.2A2 2 0 0 1 18 7.5l2 5V16zM4 12.5h16M6 16v2M18 16v2M7.5 14.3h.1M16.5 14.3h.1"/>', bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>',
+  cloud: '<path d="M7 18.5a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.9 1.2A3.7 3.7 0 0 1 17 18.5z"/>', file: '<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>', odo: '<path d="M5 17a8.5 8.5 0 1 1 14 0M12 13.5l3.5-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', warn: '<path d="M12 4l9 15.5H3zM12 10v4M12 16.7v.1"/>', ask: '<path d="M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 2M12 17.5v.1"/>' };
+function open(title, body, foot, submit, { cls = '', lead = '', sub = '' } = {}) {
+  onSubmit = submit; dirty = false; dlg.className = cls; dlg.style.transform = '';
+  dlg.innerHTML = `<form novalidate><div class="dh"><i class="grab" aria-hidden="true"></i>${lead}<div class="dt"><h2 id="dlg-title">${esc(title)}</h2>${sub ? `<p class="mute small num">${sub}</p>` : ''}</div><button type="button" class="iconbtn x" data-act="close" aria-label="Tutup"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div><div class="db">${body}<p class="err" role="alert"></p></div>${foot ? `<div class="df">${foot}</div>` : ''}</form>`;
   if (!dlg.open) dlg.showModal();
 }
-const fail = (m) => { const e = $('.err', dlg); e.textContent = m; e.scrollIntoView({ block: 'nearest' }); };
+const fail = (m) => {
+  const e = $('.err', dlg); e.textContent = m; e.scrollIntoView({ block: 'nearest' });
+  if (!calm()) $('.df', dlg)?.animate([0, -7, 6, -4, 2, 0].map((x) => ({ transform: `translateX(${x}px)` })), { duration: 340, easing: 'ease-out' });
+};
+/** Pengganti confirm() bawaan browser. */
+let answer = null;
+function ask(title, text, yes, danger = true) {
+  answer?.(false);
+  askDlg.innerHTML = `${badge(danger ? PATHS.warn : PATHS.ask, danger ? 'red' : '')}<h2 id="ask-title">${esc(title)}</h2><p id="ask-text">${esc(text)}</p><div class="ab"><button class="btn" data-act="ask-no">Batal</button><button class="btn ${danger ? 'red' : 'pri'}" data-act="ask-yes">${esc(yes)}</button></div>`;
+  if (!askDlg.open) askDlg.showModal();
+  return new Promise((ok) => { answer = ok; });
+}
+function reply(v) { const f = answer; answer = null; askDlg.close(); f?.(v); }
+askDlg.addEventListener('cancel', (e) => { e.preventDefault(); reply(false); });
+askDlg.addEventListener('click', (e) => { if (e.target === askDlg) reply(false); });
+
+/** Tutup lewat X, Esc, ketuk latar, atau geser ke bawah. Isian yang belum disimpan ditanyakan dulu. */
+async function dismiss() {
+  if (dirty && !(await ask('Buang isian ini?', 'Perubahan yang belum disimpan akan hilang.', 'Buang'))) { dlg.style.transform = ''; return; }
+  dirty = false; dlg.style.transform = ''; dlg.close();
+}
 dlg.addEventListener('submit', (e) => { e.preventDefault(); onSubmit?.(new FormData(e.target)); });
-dlg.addEventListener('pointerdown', (e) => { if (e.target === dlg && dlg.classList.contains('zoom')) dlg.close(); });
+dlg.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); });
+let downOut = false, drag = null;
+dlg.addEventListener('pointerdown', (e) => {
+  downOut = e.target === dlg;
+  if (e.target.closest('.dh') && !e.target.closest('button') && innerWidth < 760) { drag = { y: e.clientY, t: e.timeStamp, d: 0 }; e.target.closest('.dh').setPointerCapture(e.pointerId); dlg.classList.add('drag'); }
+});
+dlg.addEventListener('pointermove', (e) => { if (drag) { drag.d = Math.max(0, e.clientY - drag.y); dlg.style.transform = `translateY(${drag.d}px)`; } });
+const drop = (e) => {
+  if (!drag) return;
+  const { d, t } = drag; drag = null; dlg.classList.remove('drag');
+  if (e.type === 'pointerup' && (d > 130 || (d > 30 && d / (e.timeStamp - t) > 0.6))) dismiss(); else dlg.style.transform = '';
+};
+dlg.addEventListener('pointerup', drop); dlg.addEventListener('pointercancel', drop);
+dlg.addEventListener('click', (e) => { if (e.target === dlg && downOut) dismiss(); });
+dlg.addEventListener('input', (e) => { if (e.target.name) dirty = true; });
 const field = (label, name, value = '', attr = '') => `<label class="f">${label}<input name="${name}" value="${esc(value)}" autocomplete="off" ${attr}></label>`;
-const numField = (label, name, v) => field(label, name, v == null ? '' : num(v), 'inputmode="numeric" data-num');
+const numField = (label, name, v, unit = '', attr = '') => `<label class="f">${label}<span class="un-in ${unit === 'Rp' ? 'pre' : ''}"><input name="${name}" value="${v == null ? '' : num(v)}" autocomplete="off" inputmode="numeric" data-num ${attr}>${unit ? `<span aria-hidden="true">${unit}</span>` : ''}</span></label>`;
+const toggle = (name, on, text, sub) => `<label class="sw"><span><b>${text}</b><span class="mute small">${sub}</span></span><input type="checkbox" role="switch" name="${name}" ${on ? 'checked' : ''}><i aria-hidden="true"></i></label>`;
+const block = (icon, title, body) => `<section class="bk"><h3>${badge(icon)}${title}</h3>${body}</section>`;
 const getNum = (fd, k) => { const d = String(fd.get(k) || '').replace(/\D/g, ''); return d ? Number(d) : null; };
 const getStr = (fd, k) => String(fd.get(k) || '').trim();
-const SAVE = '<button class="btn pri">Simpan</button>';
+const SAVE = '<button class="btn pri save">Simpan</button>';
+const yesterday = () => addDays(today(), -1);
 
 function logDialog(id, rec) {
   const chosen = new Set(rec ? rec.items : id ? [id] : []);
   const rs = [...results()].sort((a, b) => chosen.has(b.item.id) - chosen.has(a.item.id));
   const seen = new Set(rs.map((r) => r.item.id));
   const extra = (rec?.items || (id ? [id] : [])).filter((x) => !seen.has(x)).map((x) => ({ id: x, name: state.items.find((i) => i.id === x)?.name || rec?.names[x] || 'Perawatan terhapus' }));
-  const opt = (i, tag = '') => `<li><label class="ck"><input type="checkbox" name="items" value="${i.id}" ${chosen.has(i.id) ? 'checked' : ''}><span>${esc(i.name)}${tag}</span></label></li>`;
+  const opt = (i, r) => `<li><label class="ck"><input type="checkbox" name="items" value="${i.id}" ${chosen.has(i.id) ? 'checked' : ''}><span class="ic" aria-hidden="true">${icon(i.name)}</span><span class="nm">${esc(i.name)}${r && r.status !== 'unset' ? `<span class="left ${r.status} num">${leftText(r)}</span>` : ''}</span><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12.5l4 4 8-9" pathLength="1"/></svg></label></li>`;
+  const places = [...new Set(state.history.map((h) => h.place).filter(Boolean))];
   open(rec ? 'Ubah catatan servis' : 'Catat servis', `
-    <div class="two">${field('Tanggal', 'date', rec?.date || today(), `type="date" max="${today()}"`)}${numField('Kilometer saat servis', 'km', rec ? rec.km : state.car.odo)}</div>
-    <div><p style="font-weight:600;font-size:15px;margin-bottom:5px" id="pl">Perawatan yang dikerjakan</p><ul class="list pick" role="group" aria-labelledby="pl">${extra.map((i) => opt(i)).join('')}${rs.map((r) => opt(r.item, r.status === 'over' || r.status === 'soon' ? ` <span class="pill ${r.status}">${LABEL[r.status]}</span>` : '')).join('')}</ul></div>
-    <div class="two">${numField('Biaya (Rp)', 'cost', rec?.cost)}${field('Bengkel', 'place', rec?.place, 'maxlength="120"')}</div>
+    <div role="group" aria-labelledby="pl"><div class="ph2"><h3 id="pl">Perawatan yang dikerjakan</h3><span class="cn num" id="cn" aria-live="polite"></span></div>
+      <label class="find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input type="search" id="pq" placeholder="Cari perawatan" aria-label="Cari perawatan"></label>
+      <ul class="pick">${extra.map((i) => opt(i)).join('')}${rs.map((r) => opt(r.item, r)).join('')}</ul></div>
+    <div class="two"><div>${field('Tanggal', 'date', rec?.date || today(), `type="date" max="${today()}"`)}<div class="qd"><button type="button" data-act="qdate" data-d="${today()}">Hari ini</button><button type="button" data-act="qdate" data-d="${yesterday()}">Kemarin</button></div></div>
+      ${numField('Kilometer saat servis', 'km', rec ? rec.km : state.car.odo, 'km')}</div>
+    <div class="two">${numField('Biaya', 'cost', rec?.cost, 'Rp')}${field('Bengkel', 'place', rec?.place, 'maxlength="120" list="places"')}</div><datalist id="places">${places.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
     ${field('Catatan', 'note', rec?.note, 'maxlength="300"')}`,
   `${rec ? `<button type="button" class="btn bad" data-act="del-log" data-id="${rec.id}">Hapus</button>` : ''}${SAVE}`, (fd) => {
     const items = fd.getAll('items'), d = getStr(fd, 'date'), km = getNum(fd, 'km');
@@ -334,21 +437,35 @@ function logDialog(id, rec) {
     state.history = [...state.history.filter((x) => x.id !== h.id), h];
     if (km != null && (state.car.odo == null || km > state.car.odo)) state.car.odo = km;
     dlg.close(); save('Servis tersimpan. Jadwal berikutnya sudah dihitung ulang.');
-  });
+  }, { lead: badge(WRENCH), sub: rec ? date(rec.date) : 'Jadwal berikutnya dihitung otomatis' });
+  countPicked(); markDate();
+}
+
+const markDate = () => dlg.querySelectorAll('[data-act=qdate]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === $('[name=date]', dlg).value));
+function countPicked() {
+  const n = dlg.querySelectorAll('[name=items]:checked').length, c = $('#cn'); if (!c) return;
+  c.textContent = n ? `${n} dipilih` : 'Belum dipilih'; c.classList.toggle('on', n > 0);
+  $('.save', dlg).textContent = n > 1 ? `Simpan ${n} perawatan` : 'Simpan';
 }
 
 function itemDialog(id) {
   const i = state.items.find((x) => x.id === id), last = i && lastService(i, state.history), r = i && evaluate(i, state, today());
-  open(i ? i.name : 'Tambah perawatan', `
-    ${i ? `<div><span class="pill ${r.status} num">${leftText(r)}</span><dl class="kv num"><dt>Interval</dt><dd>${esc(every(i))}</dd><dt>Servis terakhir</dt><dd>${last ? [last.date && date(last.date), last.km != null && `${num(last.km)} km`].filter(Boolean).join(', ') : 'Belum dicatat'}</dd>${dueText(r) ? `<dt>Jatuh tempo</dt><dd>${dueText(r)}</dd>` : ''}</dl>
-      ${i.km && last && last.km == null ? '<p class="small mute">Batas kilometer belum dihitung karena kilometer servis terakhir belum dicatat.</p>' : ''}</div>` : ''}
-    ${field('Nama perawatan', 'name', i?.name, 'maxlength="120"')}
-    <div class="two">${numField('Interval jarak (km)', 'km', i?.km)}${numField('Interval waktu (hari)', 'days', i?.days)}</div>
-    <div class="two">${field('Tanggal servis awal', 'baseDate', i?.baseDate, `type="date" max="${today()}"`)}${numField('Kilometer servis awal', 'baseKm', i?.baseKm)}</div>
+  const form = `${field('Nama perawatan', 'name', i?.name, 'maxlength="120"')}
+    <div class="two">${numField('Interval jarak', 'km', i?.km, 'km')}${numField('Interval waktu', 'days', i?.days, 'hari')}</div>
+    <div class="two">${field('Tanggal servis awal', 'baseDate', i?.baseDate, `type="date" max="${today()}"`)}${numField('Km servis awal', 'baseKm', i?.baseKm, 'km')}</div>
     <p class="small mute">Servis awal dipakai sampai ada catatan yang lebih baru di Riwayat.</p>
     ${field('Keterangan', 'note', i?.note, 'maxlength="300"')}
-    <label class="ck list"><input type="checkbox" name="active" ${!i || i.active ? 'checked' : ''}><span>Berlaku untuk mobil saya</span></label>`,
-  `${i && !/^s\d+$/.test(i.id) ? `<button type="button" class="btn bad" data-act="del-item" data-id="${i.id}">Hapus</button>` : ''}${i ? `<button type="button" class="btn" data-act="log" data-id="${i.id}">Catat servis</button>` : ''}${SAVE}`, (fd) => {
+    ${toggle('active', !i || i.active, 'Berlaku untuk mobil saya', 'Matikan jika mobil Anda tidak memerlukannya')}`;
+  const past = i ? state.history.filter((h) => h.items.includes(i.id)).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3) : [];
+  const { warnDays, warnKm } = state.settings;
+  const facts = i ? [['Servis terakhir', last ? [last.date && date(last.date), last.km != null && `${num(last.km)} km`].filter(Boolean).join(', ') : 'Belum dicatat'], ['Jatuh tempo', dueText(r) || 'Belum bisa dihitung'], i.note && ['Keterangan', esc(i.note)]].filter(Boolean) : [];
+  open(i ? i.name : 'Tambah perawatan', i ? `
+    <div class="bk">${r.status === 'unset' ? '<p class="mute">Catat servis terakhirnya supaya sisa waktu dan jarak mulai dihitung.</p>' : `<div class="mts num">${r.daysLeft != null ? meter('Waktu', r.daysLeft, i.days, warnDays, 'hari') : ''}${r.kmLeft != null ? meter('Jarak', r.kmLeft, i.km, warnKm, 'km') : ''}</div>`}
+      <dl class="fx num">${facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>
+      ${i.km && last && last.km == null ? '<p class="small mute">Batas kilometer belum dihitung karena kilometer servis terakhir belum dicatat.</p>' : ''}</div>
+    ${past.length ? `<div class="bk"><h3>Riwayat perawatan ini</h3><ul class="ps num">${past.map((h) => `<li><b>${date(h.date)}</b><span class="mute">${[h.km != null && `${num(h.km)} km`, h.cost != null && `Rp${num(h.cost)}`, esc(h.place)].filter(Boolean).join(', ')}</span></li>`).join('')}</ul></div>` : ''}
+    <details class="ed"><summary>Ubah jadwal perawatan ini</summary><div class="in">${form}${/^s\d+$/.test(i.id) ? '' : `<button type="button" class="btn bad" data-act="del-item" data-id="${i.id}">Hapus perawatan ini</button>`}</div></details>` : form,
+  `${i ? `<button type="button" class="btn pri log" data-act="log" data-id="${i.id}">Catat servis</button>` : ''}${SAVE}`, (fd) => {
     const name = getStr(fd, 'name'), km = getNum(fd, 'km') || null, days = getNum(fd, 'days') || null, bd = getStr(fd, 'baseDate');
     if (!name) return fail('Isi nama perawatan.');
     if (!km && !days) return fail('Isi interval jarak atau interval waktu.');
@@ -359,24 +476,21 @@ function itemDialog(id) {
     const cur = i && state.items.find((x) => x.id === i.id); // sinkronisasi bisa mengganti data selama dialog terbuka
     if (cur) Object.assign(cur, next); else state.items.push(next);
     dlg.close(); save('Perawatan tersimpan.');
-  });
+  }, i ? { lead: ring(r), sub: esc(every(i)) } : { lead: badge(PATHS.plus), sub: 'Isi interval jarak, waktu, atau keduanya' });
 }
 
 function settingsDialog() {
   const { car, settings: s } = state;
   open('Pengaturan', `
-    <div class="two">${field('Nama mobil', 'name', car.name, 'maxlength="60"')}${field('Nomor polisi', 'plate', car.plate, 'maxlength="15"')}</div>
-    ${numField('Odometer sekarang (km)', 'odo', car.odo)}
-    <div class="two">${numField('Ingatkan sebelum (hari)', 'warnDays', s.warnDays)}${numField('Ingatkan sebelum (km)', 'warnKm', s.warnKm)}</div>
-    <div><h3>Google Sheet</h3><p class="mute small">${sync.cfg ? 'Tersambung. Data tersimpan di browser ini dan di Google Sheet Anda.' : 'Belum tersambung. Data tersimpan hanya di browser ini.'}</p>
-    <button type="button" class="btn" style="margin-top:10px" data-act="sync">${sync.cfg ? 'Lihat sinkronisasi' : 'Sambungkan ke Google Sheet'}</button></div>
-    <div><h3>Cadangan</h3><p class="mute small">Simpan salinan semua data sebagai file, atau pulihkan dari file.</p>
-    <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"><button type="button" class="btn" data-act="backup">Unduh cadangan</button><button type="button" class="btn" data-act="restore">Pulihkan cadangan</button><button type="button" class="btn bad" data-act="reset">Kembali ke data awal</button></div></div>`,
+    ${block(PATHS.car, 'Mobil', `<div class="two">${field('Nama mobil', 'name', car.name, 'maxlength="60"')}${field('Nomor polisi', 'plate', car.plate, 'maxlength="15" autocapitalize="characters"')}</div>${numField('Odometer sekarang', 'odo', car.odo, 'km')}`)}
+    ${block(PATHS.bell, 'Tandai "Segera" saat tersisa', `<div class="two">${numField('Waktu', 'warnDays', s.warnDays, 'hari')}${numField('Jarak', 'warnKm', s.warnKm, 'km')}</div>`)}
+    ${block(PATHS.cloud, 'Google Sheet', `<p class="mute small">${sync.cfg ? 'Tersambung. Data tersimpan di browser ini dan di Google Sheet Anda.' : 'Belum tersambung. Data tersimpan hanya di browser ini.'}</p><button type="button" class="btn" data-act="sync">${sync.cfg ? 'Lihat sinkronisasi' : 'Sambungkan ke Google Sheet'}</button>`)}
+    ${block(PATHS.file, 'Cadangan', '<p class="mute small">Simpan salinan semua data sebagai file, atau pulihkan dari file.</p><div class="two"><button type="button" class="btn" data-act="backup">Unduh</button><button type="button" class="btn" data-act="restore">Pulihkan</button></div><button type="button" class="link bad" data-act="reset">Kembali ke data awal</button>')}`,
   SAVE, (fd) => {
     Object.assign(state.car, { name: getStr(fd, 'name') || 'Mobil Saya', plate: getStr(fd, 'plate').toUpperCase(), odo: getNum(fd, 'odo') });
     Object.assign(state.settings, { warnDays: getNum(fd, 'warnDays') ?? 30, warnKm: getNum(fd, 'warnKm') ?? 1000 });
     dlg.close(); save('Pengaturan tersimpan.');
-  });
+  }, { lead: badge(PATHS.gear) });
 }
 
 function download(name, text, type) {
@@ -388,7 +502,7 @@ function restore() {
   i.onchange = async () => {
     try {
       const next = normalize(JSON.parse(await i.files[0].text()));
-      if (!confirm(`Ganti semua data sekarang dengan cadangan ini (${next.items.length} perawatan, ${next.history.length} catatan servis)?`)) return;
+      if (!(await ask('Pulihkan cadangan ini?', `Semua data sekarang diganti dengan isi cadangan: ${next.items.length} perawatan dan ${next.history.length} catatan servis.`, 'Pulihkan'))) return;
       state = next; dlg.close(); save('Cadangan dipulihkan.');
     } catch { fail('File ini bukan cadangan Servisku yang valid.'); }
   };
@@ -442,10 +556,10 @@ function syncDialog() {
       <button type="button" class="btn pri" data-act="sync-now">Sinkronkan sekarang</button>
       <div><h3>Sambungkan perangkat lain</h3><p class="mute small">Salin tautan ini lalu buka di HP atau laptop Anda yang lain. Tautan berisi kode rahasia, jadi jangan bagikan ke orang lain.</p>
       <button type="button" class="btn" style="margin-top:10px" data-act="sync-link">Salin tautan sambungan</button></div>
-      <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null);
+      <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null, { lead: badge(PATHS.cloud) });
     return showSync();
   }
-  open('Sambungkan ke Google Sheet', `<p>Cukup sekali, sekitar 5 menit. Paling mudah lewat laptop.</p>
+  open('Sambungkan ke Google Sheet', `<p>Paling mudah dikerjakan lewat laptop.</p>
     <ol class="steps">
       <li><b>Batasi akses Sheet.</b> Di Google Sheet, buka Bagikan lalu ubah akses umum menjadi Dibatasi. Jika tidak, siapa pun yang punya tautan Sheet bisa melihat biaya dan nomor polisi Anda.</li>
       <li><b>Buka Ekstensi &gt; Apps Script</b> di Sheet itu. Hapus isi editor, tempel skrip ini, lalu simpan.<br><button type="button" class="btn" data-act="copy-script">Salin skrip</button></li>
@@ -459,7 +573,7 @@ function syncDialog() {
     if (!validUrl(cfg.url)) return fail('URL harus diawali https://script.google.com dan diakhiri /exec.');
     if (!validCode(cfg.kode)) return fail('Kode rahasia terdiri dari 32 huruf dan angka.');
     connect(cfg);
-  });
+  }, { lead: badge(PATHS.cloud), sub: 'Cukup sekali, sekitar 5 menit' });
 }
 async function connect(cfg) {
   const b = $('.df .btn', dlg); if (b) { b.disabled = true; b.textContent = 'Menyambungkan…'; }
@@ -474,22 +588,23 @@ function acceptLink() {
   if (!location.hash.startsWith('#sambung=')) return false;
   history.replaceState(null, '', location.pathname);
   if (!cfg) toast('Tautan sambungan tidak valid.');
-  else if (confirm('Sambungkan perangkat ini ke Google Sheet dari tautan? Data servis di perangkat ini akan digabung dan dikirim ke sana. Lanjutkan hanya jika tautan ini Anda buat sendiri.')) connect(cfg);
+  else ask('Sambungkan perangkat ini?', 'Data servis di perangkat ini akan digabung dan dikirim ke Google Sheet dari tautan. Lanjutkan hanya jika tautan ini Anda buat sendiri.', 'Sambungkan', false).then((ok) => { if (ok) connect(cfg); });
   return true;
 }
 
 const ACT = {
-  close: () => dlg.close(),
+  close: dismiss, 'ask-yes': () => reply(true), 'ask-no': () => reply(false),
+  qdate: (d) => { $('[name=date]', dlg).value = d.d; dirty = true; markDate(); },
   log: (d) => logDialog(d.id),
   'edit-log': (d) => logDialog(null, state.history.find((h) => h.id === d.id)),
-  'del-log': (d) => { if (confirm('Hapus catatan servis ini? Jadwal akan dihitung ulang.')) { state.history = state.history.filter((h) => h.id !== d.id); dlg.close(); save('Catatan dihapus.'); } },
+  'del-log': async (d) => { if (await ask('Hapus catatan servis ini?', 'Jadwal berikutnya akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.history = state.history.filter((h) => h.id !== d.id); dlg.close(); save('Catatan dihapus.'); } },
   item: (d) => itemDialog(d.id), add: () => itemDialog(),
-  'del-item': (d) => { if (confirm('Hapus perawatan ini dari jadwal?')) { state.items = state.items.filter((i) => i.id !== d.id); dlg.close(); save('Perawatan dihapus.'); } },
+  'del-item': async (d) => { if (await ask('Hapus perawatan ini?', 'Perawatan ini hilang dari jadwal. Catatan servisnya tetap ada di Riwayat.', 'Hapus')) { state.items = state.items.filter((i) => i.id !== d.id); dlg.close(); save('Perawatan dihapus.'); } },
   settings: settingsDialog,
-  odo: () => open('Perbarui odometer', numField('Angka odometer sekarang (km)', 'odo', state.car.odo), SAVE, (fd) => {
+  odo: () => open('Perbarui odometer', numField('Angka odometer sekarang', 'odo', state.car.odo, 'km', 'autofocus class="huge"'), SAVE, (fd) => {
     const v = getNum(fd, 'odo'); if (v == null) return fail('Isi angka odometer.');
     state.car.odo = v; dlg.close(); save('Odometer diperbarui.');
-  }),
+  }, { lead: badge(PATHS.odo), sub: 'Dipakai untuk menghitung sisa jarak' }),
   ics: () => {
     const rs = results().filter((r) => r.dueDate);
     if (!rs.length) return toast('Belum ada jadwal bertanggal. Catat servis dulu.');
@@ -498,22 +613,25 @@ const ACT = {
     '<button class="btn pri">Unduh file kalender</button>', () => {
       const stamp = `${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`;
       download('jadwal-servis.ics', buildICS(rs, today(), stamp, state.car.name), 'text/calendar'); dlg.close(); toast('File kalender diunduh.');
-    });
+    }, { lead: badge(PATHS.cal) });
   },
   backup: () => { download(`servisku-${today()}.json`, JSON.stringify(state, null, 1), 'application/json'); toast('Cadangan diunduh.'); },
   restore,
-  reset: () => { if (confirm(`Hapus semua perubahan dan riwayat, lalu kembali ke data awal dari spreadsheet?${sync.cfg ? ' Riwayat di Google Sheet dan perangkat lain yang tersambung juga ikut terhapus.' : ''}`)) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
+  reset: async () => { if (await ask('Kembali ke data awal?', `Semua perubahan dan riwayat dihapus, lalu diisi ulang dari data awal spreadsheet.${sync.cfg ? ' Riwayat di Google Sheet dan perangkat lain yang tersambung juga ikut terhapus.' : ''}`, 'Hapus semua')) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
   sync: () => syncDialog(),
   'sync-now': async () => { if (await runSync()) toast('Data sudah sinkron.'); },
-  'sync-off': () => { if (confirm('Putuskan sambungan di perangkat ini? Data di perangkat ini dan di Google Sheet tetap ada.')) { setCfg(null); dlg.close(); toast('Sambungan diputus.'); } },
+  'sync-off': async () => { if (await ask('Putuskan sambungan?', 'Data di perangkat ini dan di Google Sheet tetap ada, tetapi tidak lagi disamakan.', 'Putuskan')) { setCfg(null); dlg.close(); toast('Sambungan diputus.'); } },
   'sync-link': () => copy(makeLink(location.href.split('#')[0], sync.cfg), 'Tautan disalin. Buka di perangkat Anda yang lain.'),
   'copy-script': async () => { try { const r = await fetch('apps-script/Servisku.gs'); if (!r.ok) throw 0; copy(await r.text(), 'Skrip disalin.'); } catch { fail('Skrip gagal dimuat. Periksa internet Anda.'); } },
   tire: (d) => pickTire(Number(d.i)),
-  zoom: (d) => open(d.cap, `<img src="${d.src}" alt="${esc(d.cap)}">`, '', null, 'zoom'),
+  zoom: (d) => open(d.cap, `<img src="${d.src}" alt="${esc(d.cap)}">`, '', null, { cls: 'zoom' }),
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b.dataset); });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'q') { query = e.target.value; $('#rows').innerHTML = scheduleRows(route().f); }
+  if (e.target.id === 'pq') { const q = e.target.value.trim().toLowerCase(); dlg.querySelectorAll('.pick li').forEach((li) => { li.hidden = !li.textContent.toLowerCase().includes(q); }); }
+  if (e.target.name === 'items') countPicked();
+  if (e.target.name === 'date') markDate();
   if ('num' in e.target.dataset) { const d = e.target.value.replace(/\D/g, '').slice(0, 10); e.target.value = d ? num(Number(d)) : ''; }
 });
 // Tab lain mengubah data, atau aplikasi dibuka lagi di hari berikutnya.
