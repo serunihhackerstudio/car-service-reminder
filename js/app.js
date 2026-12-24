@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=14';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=14';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=14';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=15';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=15';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=15';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -361,12 +361,12 @@ function preview() {
 let tire = 0, spin = 0;
 function tireSVG() {
   const t = (i, x) => `<tspan data-t="${i}" ${i === tire ? 'class="on"' : ''}>${x}</tspan>`;
-  return `<svg viewBox="0 0 300 176" aria-hidden="true"><defs><path id="arc" d="M32 168A118 118 0 0 1 268 168"/></defs>
-  <g class="wheel" style="--spin:${spin}deg"><circle cx="150" cy="168" r="146" fill="#1b222b"/><circle cx="150" cy="168" r="142" fill="none" stroke="#4b5661" stroke-width="8" stroke-dasharray="9 5"/>
+  return `<svg viewBox="0 0 300 176" aria-hidden="true"><defs><path id="arc" d="M44 168A106 106 0 0 1 256 168"/></defs>
+  <g class="wheel" style="--spin:${spin}deg"><circle cx="150" cy="168" r="146" fill="#1b222b"/><circle cx="150" cy="168" r="142" fill="none" stroke="#4b5661" stroke-width="8" stroke-linecap="butt" pathLength="64" stroke-dasharray=".66 .34"/>
   <circle cx="150" cy="168" r="96" fill="#aeb8c2"/><circle cx="150" cy="168" r="86" fill="#5f6c79"/>
   ${Array.from({ length: 10 }, (_, a) => `<path d="M141 168L145 83H155L159 168Z" fill="#e3e9ee" transform="rotate(${a * 36} 150 168)"/>`).join('')}<circle cx="150" cy="168" r="24" fill="#f3f6f8"/></g>
   <g class="dim ${tire === 1 ? 'on' : ''}" data-dim="1"><path d="M9 158H51M9 150v16M51 150v16"/></g><g class="dim ${tire === 3 ? 'on' : ''}" data-dim="3"><path d="M58 158H242M58 148v20M242 148v20"/></g>
-  <text><textPath href="#arc" startOffset="50%">${t(0, '175')}/${t(1, '65')} ${t(2, 'R')}${t(3, '14')} ${t(4, '82')}${t(5, 'T')}</textPath></text></svg>`;
+  <text><textPath href="#arc" startOffset="50.3%">${t(0, '175')}/${t(1, '65')} ${t(2, 'R')}${t(3, '14')} ${t(4, '82')}${t(5, 'T')}</textPath></text></svg>`;
 }
 const tireExp = () => `<b class="num">${TIRE[tire].code}</b><div><h2>${TIRE[tire].title}</h2><p>${TIRE[tire].text}</p></div>`;
 const tireBox = () => `${tireSVG()}<div><div class="codes">${TIRE.map((t, i) => `<button data-act="tire" data-i="${i}" aria-pressed="${i === tire}" aria-label="${t.code}, ${t.title}">${t.code}</button>`).join('')}</div>
