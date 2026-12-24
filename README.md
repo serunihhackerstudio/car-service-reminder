@@ -3,6 +3,7 @@
 Aplikasi pengingat jadwal servis mobil berdasarkan waktu dan kilometer. HTML, CSS, dan JavaScript biasa: tanpa proses build, langsung jalan di GitHub Pages.
 
 - **Data awal** ada di `js/data.js`, disalin dari spreadsheet (jadwal, kode ban, cairan, tips).
+- **Cek pagi** (Panduan) diringkas dari video Dokter Mobil Indonesia; isi dan menit videonya di `MORNING` pada `js/data.js`.
 - **Data pengguna** tersimpan di browser (localStorage). Cadangkan lewat Pengaturan.
 - **Perhitungan jadwal dan km per liter** ada di `js/logic.js`. Km per liter dihitung dari isi penuh ke isi penuh.
 

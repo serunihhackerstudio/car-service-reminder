@@ -93,3 +93,38 @@ export const TIPS = [
     warn: 'Oli kering = kompresor jebol (biaya mahal).' },
 ];
 export const TIPS_SOURCE = 'https://www.facebook.com/groups/398844563513193/';
+
+// Cek pagi. Diringkas dari checklist 10 hal di video Dokter Mobil Indonesia; t = detik mulainya poin itu di video.
+// Bagian "note" bukan dari checklist itu: tambahan dari video kedua mereka (v2) atau catatan aplikasi.
+export const MORNING_SRC = { v1: 'JwOFLwd0d-0', v2: 'Tvyra53YRhE' };
+export const MORNING = [
+  { id: 'oli', t: 83, name: 'Oli mesin', icon: 'oli', item: ['s19', 's20'], look: 'Di antara dua tanda dipstick, sebaiknya setengah ke atas',
+    how: ['Cabut dipstick bertulisan ENGINE OIL saat mesin masih dingin, lalu lihat batas olinya.', 'Perhatikan warnanya. Kalau sudah parah, ganti tanpa menunggu jadwal km.', 'Cocokkan odometer dengan km ganti oli berikutnya.'],
+    fix: 'Di bawah tanda bawah: segera tambah oli sebelum mobil dipakai, lalu cari tahu kenapa berkurang.' },
+  { id: 'rem', t: 189, name: 'Minyak rem', icon: 'rem', item: ['s8'], look: 'Di batas atas tabung, warnanya bening',
+    how: ['Cari tabung minyak rem di ruang mesin, biasanya di belakang dekat booster rem.', 'Lihat garis batas di samping tabung.', 'Lihat warnanya. Yang masih baik terlihat bening.'],
+    fix: 'Warna sudah butek: waktunya diganti. Kalau minyaknya terus berkurang, periksakan remnya ke bengkel sebelum dipakai jauh.' },
+  { id: 'ps', t: 231, name: 'Oli power steering', icon: 'setir', item: ['s10'], opt: true, look: 'Sesuai garis batas, warnanya merah dan encer',
+    how: ['Buka tutup bertulisan POWER STEERING FLUID.', 'Lihat garis batas. Saat mesin dingin, pakai tanda COLD.', 'Warna normalnya merah dan encer.'],
+    fix: 'Warna sudah gelap: waktunya diganti.', note: 'Mobil dengan power steering elektrik (EPS) tidak memakai oli ini.' },
+  { id: 'atf', t: 267, name: 'Oli transmisi matic', icon: 'oli', item: ['s23', 's24'], opt: true, look: 'Di antara dua tanda dipstick ATF',
+    how: ['Cari dipstick bertulisan ATF. Letaknya terpisah dari dipstick oli mesin.', 'Pakai tanda bawah saat dingin dan tanda HOT saat mesin panas.', 'Warna oli transmisi berbeda-beda, jadi bandingkan dengan warna biasanya.'],
+    fix: 'Di luar batas atau warnanya berubah: tanyakan ke bengkel langganan.', note: 'Di video lain, Dokter Mobil menyarankan bagian ini cukup dicek saat di bengkel. Mobil manual tidak perlu.' },
+  { id: 'air', t: 340, name: 'Air radiator', icon: 'radiator', item: ['s25'], look: 'Tabung cadangan di antara batas L dan F',
+    how: ['Lihat tabung cadangan (reservoir). Permukaan air di antara L dan F berarti cukup.', 'Kalau mobil tidak punya tabung cadangan, buka tutup radiator saat mesin dingin dan pastikan airnya penuh.'],
+    fix: 'Kosong atau terus berkurang: isi coolant, lalu cari penyebab kebocorannya.', note: 'Jangan pernah membuka tutup radiator saat mesin panas. Airnya bisa menyembur.' },
+  { id: 'wiper', t: 365, name: 'Air wiper', icon: 'wiper', look: 'Tabung terisi dan airnya menyemprot',
+    how: ['Pastikan tabung air wiper terisi.', 'Basahi kaca dulu sebelum menyalakan wiper. Kaca berdebu yang langsung diseka bisa lecet.'], fix: 'Isi ulang tabungnya sebelum berangkat.' },
+  { id: 'ban', t: 381, name: 'Ban', icon: 'ban', item: ['s4'], look: 'Tidak kempes, alur masih dalam, samping mulus',
+    how: ['Lihat keempat ban. Kalau ada yang agak kempes, tambah angin sesuai tekanan yang dianjurkan.', 'Lihat kedalaman alur dan dinding sampingnya.'],
+    fix: 'Kempes: tambah angin dan cari penyebabnya. Botak atau rusak: ganti, jangan menunggu pecah di jalan.' },
+  { id: 'lampu', t: 425, name: 'Lampu', icon: 'lampu', on: true, look: 'Lampu depan, sein, dan lampu rem menyala semua',
+    how: ['Nyalakan lampu depan dan sein, lalu lihat dari luar.', 'Injak rem dan minta orang lain melihat lampu belakang, atau lihat pantulannya di tembok.'],
+    fix: 'Ganti bohlam yang mati sebelum berangkat. Lampu mati berbahaya dan bisa ditilang.' },
+  { id: 'aki', t: 456, name: 'Aki', icon: 'aki', item: ['s43'], on: true, look: 'Starter langsung menyala, indikator biru',
+    how: ['Dengarkan suara starter. Aki yang baik langsung menghidupkan mesin.', 'Kalau aki punya indikator: biru berarti baik, merah berarti rusak.'],
+    fix: 'Starter tersendat: periksa aki dengan battery tester dan siapkan penggantian.', note: 'Aki bisa mati mendadak walau starternya masih bagus. Hasil paling pasti dari battery tester.' },
+  { id: 'asap', t: 525, name: 'Asap knalpot', icon: 'asap', on: true, look: 'Agak putih saat dingin itu wajar, lalu hilang',
+    how: ['Lihat asap saat mesin baru hidup. Agak keputihan masih wajar.', 'Lihat lagi setelah mesin panas. Seharusnya sudah tidak berwarna.'],
+    fix: 'Mesin sudah panas tapi asapnya putih, hitam, atau kebiruan: segera periksakan ke bengkel.' },
+];

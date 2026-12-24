@@ -214,7 +214,31 @@ a.mon{color:#fff}a.mon:hover{background:#ffffff1a}a.mon[aria-current]{background
 .seg{position:relative;display:flex;padding:4px;border-radius:14px;background:var(--soft);width:100%}
 .seg a{position:relative;flex:1;text-align:center;padding:10px 0;font-weight:600;font-size:15px;text-decoration:none;color:var(--mute);border-radius:10px;transition:color .25s}
 .seg a[aria-current]{color:#fff}
-.seg .ind{inset:4px auto 4px 4px;width:calc((100% - 8px)/2);border-radius:10px}
+.seg .ind{inset:4px auto 4px 4px;width:calc((100% - 8px)/3);border-radius:10px}
+/* Cek pagi: matahari naik seiring hal yang dicek */
+.dawn{margin-top:18px;padding:22px 20px 0;display:grid;gap:4px;overflow:hidden}
+.dawn .big{font:700 40px/1.05 var(--cond);margin:4px 0 6px;text-wrap:balance}
+.dawn .link{color:#ffd976;margin-top:6px}
+.pst{display:flex;gap:5px;margin-top:16px}.pst i{flex:1;height:7px;border-radius:4px;background:#ffffff26;transition:background .4s}.pst .ok{background:#4fd394}.pst .no{background:#ff7568}
+.sky{width:100%;max-width:400px;height:auto;margin:0 auto;stroke:none}
+.sun{fill:#ffc93d;transform:translateY(calc((1 - var(--p))*64px));transition:transform 1.1s var(--ease);filter:drop-shadow(0 0 16px #ffc93d99)}
+.rays{stroke:#ffc93d;stroke-width:4;opacity:0;transform-origin:150px 54px;transform:scale(.7) rotate(-20deg);transition:opacity .5s .5s,transform 1s .4s var(--ease)}.full .rays{opacity:1;transform:none}
+.hz{stroke:#ffffff80;stroke-width:2.5}.rf{stroke:#ffc93d;stroke-width:3;opacity:calc(.15 + var(--p)*.6);transition:opacity .8s}
+.pg{margin-top:26px}.pcs{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:12px}
+.pc{background:var(--card);box-shadow:var(--shade);border-radius:20px;min-width:0;overflow:hidden}
+.pc details{background:none}.pc summary{gap:14px;padding:14px 16px 12px 14px}
+.pi{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:15px;background:color-mix(in srgb,var(--blue) 13%,var(--card));color:var(--link);transition:background .3s,color .3s}.pi svg{width:25px;height:25px}
+.p-ok .pi{background:color-mix(in srgb,var(--ok-f) 18%,var(--card));color:var(--ok)}.p-no .pi{background:color-mix(in srgb,var(--over-f) 16%,var(--card));color:var(--over)}
+.pc ol ol,.pc .in ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.pl{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:center;margin-top:12px}.pl a{font-weight:600;padding:8px 0}
+.yn{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 14px 14px}
+.yn button{padding:0 4px;display:flex;align-items:center;justify-content:center;gap:7px;min-height:46px;border:1px solid var(--line);border-radius:13px;background:none;font-weight:600;transition:background .25s,color .25s,border-color .25s,transform .25s var(--ease)}
+.yn button:active{transform:scale(.95)}.yn svg{width:20px;height:20px;stroke-width:2.6}
+.yn .ok[aria-pressed=true]{background:#1c6b45;border-color:#1c6b45;color:#fff}.yn .no[aria-pressed=true]{background:#b3261e;border-color:#b3261e;color:#fff}
+.yn .ok[aria-pressed=true] path{stroke-dasharray:1;animation:draw .4s ease-out backwards}
+.pfx p{margin:0 14px 14px;padding:10px 13px;border-radius:12px;background:color-mix(in srgb,var(--over-f) 12%,var(--card));color:var(--over);font-weight:500;animation:rise .35s var(--ease)}
+.pc.off{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px;box-shadow:none;background:var(--soft);color:var(--mute)}
+.sunb{background:color-mix(in srgb,#ffc93d 30%,var(--card));color:var(--soon)}
 .tyre{padding:24px 18px 20px;display:grid;gap:22px}
 .tyre>svg{width:100%;max-width:360px;height:auto;margin:auto;stroke:none;overflow:hidden}
 .tyre text{font:700 31px var(--cond);letter-spacing:1px;text-anchor:middle;fill:#fff}
@@ -424,6 +448,7 @@ form:has(.ed:not([open])) .save,form:has(.ed[open]) .log{display:none}
 .enter .nd.on{animation:badge .55s .1s cubic-bezier(.34,1.56,.64,1) backwards}
 .enter .eff i{animation:growX .8s calc(.35s + var(--n)*45ms) var(--ease) backwards}
 .enter .mb6 i{animation:growY .7s calc(.4s + var(--n)*70ms) var(--ease) backwards}
+.enter .pc{animation:rise .5s calc(.15s + var(--n)*50ms) var(--ease) backwards}.enter .sun{animation:sun 1.3s .2s var(--ease) backwards}@keyframes sun{from{transform:translateY(90px)}}
 .enter .stk i{animation:drop .5s calc(.25s + var(--n)*45ms + var(--k)*50ms) var(--ease) backwards}
 @keyframes drop{from{opacity:0;transform:translateY(-46px)}}
 .enter .mb i{animation:growX .8s calc(.3s + var(--n)*60ms) var(--ease) backwards}
@@ -465,7 +490,8 @@ form:has(.ed:not([open])) .save,form:has(.ed[open]) .log{display:none}
   .dial{width:270px}.odo{grid-column:1/-1;grid-template-columns:1fr auto;align-items:center}.odo .btn{flex:none}
   .lamps{max-width:470px}.lamp span{max-width:none}.tally{padding:20px 16px 12px}.mix{margin:0 8px 10px}.ups{grid-template-columns:1fr 1fr;gap:14px}.more{width:auto}.item{padding:16px 18px;gap:18px}
   .tools{grid-template-columns:1fr auto;align-items:center}
-  .seg{width:340px}
+  .seg{width:400px}
+  .dawn{grid-template-columns:1fr 380px;align-items:center;padding:30px 36px 14px;gap:36px}.dawn .big{font-size:50px}.pcs{grid-template-columns:1fr 1fr;align-items:start;gap:14px}
   .cards{grid-template-columns:1fr 1fr;gap:14px}.plan{padding:26px 28px 20px}.mons{gap:8px}.mon{font-size:14px}.ph{font-size:32px}
   .sum{grid-template-columns:1fr auto;align-items:center;padding:28px 32px}.sum .big{font-size:56px}.sum dl{border:0;padding:0;gap:36px}.sum dd{font-size:26px}
   .visit{grid-template-columns:64px 1fr;gap:18px}.visit::before{left:31px;top:64px}.when-b{height:64px}.when-b b{font-size:29px}

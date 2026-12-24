@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=10';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=10';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=10';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=11';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=11';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=11';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -165,6 +165,7 @@ function home() {
   <section><div class="head"><h2>Perlu dikerjakan</h2>${due.length > 1 ? `<button class="link" data-act="log" data-ids="${dueIds}">Catat semua sekaligus</button>` : ''}</div>
     ${due.length ? cards(due).replace('class="cards"', `class="cards slide${due.length > 1 ? '' : ' one'}" ${due.length > 1 ? 'tabindex="0" role="group" aria-label="Perawatan yang perlu dikerjakan"' : ''}`) : `<div class="clear"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" pathLength="1"/><path d="M15 25l6.5 6.5L34 18" pathLength="1"/></svg><div><h3>${c.ok ? 'Semua beres' : 'Belum ada yang bisa dihitung'}</h3><p class="mute">${c.ok ? 'Perawatan yang tercatat masih dalam jadwal.' : 'Catat servis terakhir mobil Anda untuk memulai.'}</p></div></div>`}</section>
   ${next ? `<section><div class="head"><h2>Berikutnya</h2><button class="link" data-act="ics">Pasang ke kalender</button></div><ul class="ups">${next}</ul><a class="btn more" href="#jadwal">Lihat semua jadwal</a></section>` : ''}
+  <section><h2>Cek pagi ini</h2>${morningLink()}</section>
   <section><h2>Konsumsi BBM</h2>${fuelLink()}</section>
   ${last ? `<section><h2>Servis terakhir</h2><a class="lastv" href="#riwayat">${badge(WRENCH)}<span><b class="num">${date(last.date)}${last.place ? `, ${esc(last.place)}` : ''}</b><span class="mute num">${last.items.length} perawatan, ${ago(diffDays(today(), last.date)).toLowerCase()}${since ? `. Sudah ${num(since)} km sejak itu` : ''}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></section>` : ''}`;
 }
@@ -379,7 +380,65 @@ function pickTire(i) {
   const x = $('.exp'); x.innerHTML = tireExp();
   if (!calm()) x.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE });
 }
-const GUIDES = { ban: 'Kode ban', cairan: 'Oli dan cairan' };
+/* Cek pagi: centang berlaku untuk hari ini saja dan hanya disimpan di perangkat ini. */
+const PKEY = 'servisku.pagi', SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>';
+const P_ICON = { setir: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.8 10.5L10 11.5M20.2 10.5L14 11.5M12 14v6.5"/>', wiper: '<path d="M3 17a11.5 11.5 0 0 1 18 0M12 19L7 9.5M12 19h.1"/>',
+  lampu: '<path d="M11 6c-5 0-7 3-7 6s2 6 7 6c1.5-3.5 1.5-8.5 0-12zM15.5 8l5-1M16 12h5M15.5 16l5 1"/>', asap: '<path d="M3 17h7M3 13h7v4M13.5 15.5c2 0 2-2 4-2s2-2 3.5-2M13 11.5c1.5 0 1.5-2 3.5-2s2-2 3.5-2"/>' };
+function morning() {
+  let m = {}; try { m = JSON.parse(localStorage.getItem(PKEY)) || {}; } catch { /* data rusak */ }
+  const skip = Array.isArray(m.skip) ? m.skip : [], v = m.d === today() && m.v && typeof m.v === 'object' ? m.v : {}, list = MORNING.filter((x) => !(x.opt && skip.includes(x.id)));
+  return { d: today(), v, skip, list, bad: list.filter((x) => v[x.id] === 'no'), n: list.filter((x) => v[x.id]).length };
+}
+const keepMorning = ({ d, v, skip }) => { try { localStorage.setItem(PKEY, JSON.stringify({ d, v, skip })); } catch { toast('Gagal menyimpan: penyimpanan browser penuh atau diblokir.'); } };
+function morningText({ n, list, bad }) {
+  const left = list.length - n, names = bad.map((x) => x.name.toLowerCase()).join(', ');
+  if (!n) return ['Cek mobil sebelum berangkat', `${list.length} hal, mulai saat mesin masih dingin`];
+  if (left) return [`${left} hal lagi`, bad.length ? `Perlu ditangani: ${names}` : 'Sejauh ini aman'];
+  return bad.length ? [`${bad.length} hal perlu ditangani`, `Bereskan dulu: ${names}`] : ['Siap berangkat', 'Semua yang dicek pagi ini aman'];
+}
+function morningSay(m) {
+  const [a, b] = morningText(m);
+  return `<p class="lab num">${new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(`${m.d}T00:00:00Z`))}</p><h2 class="big num">${a}</h2><p class="when">${b}</p>
+    <div class="pst" aria-hidden="true">${m.list.map((x) => `<i class="${m.v[x.id] || ''}"></i>`).join('')}</div>${m.n ? '<button class="link" data-act="pagi-reset">Ulangi dari awal</button>' : ''}`;
+}
+const mineRow = (ids) => {
+  const r = results().find((x) => ids.includes(x.item.id) && x.status !== 'unset');
+  return r ? `<button class="mine" data-act="item" data-id="${r.item.id}">${ring(r)}<span><span class="small mute">Jadwal di mobil Anda</span><b class="left ${r.status} num">${leftText(r)}</b></span></button>` : '';
+};
+const clock = (t) => `${Math.floor(t / 60)}.${String(t % 60).padStart(2, '0')}`;
+function morningCard(x, m, n) {
+  if (!m.list.includes(x)) return `<li class="pc off" style="--n:${n}"><span>${x.name}</span><button class="link" data-act="pagi-skip" data-id="${x.id}">Cek lagi</button></li>`;
+  const st = m.v[x.id] || '', b = (k, l, p) => `<button data-act="pagi" data-id="${x.id}" data-v="${k}" class="${k}" aria-pressed="${st === k}" aria-label="${x.name}: ${l}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}" pathLength="1"/></svg>${l}</button>`;
+  return `<li class="pc ${st && `p-${st}`}" data-pc="${x.id}" style="--n:${n}"><details><summary><span class="pi" aria-hidden="true">${P_ICON[x.icon] ? `<svg viewBox="0 0 24 24">${P_ICON[x.icon]}</svg>` : icon(x.icon)}</span><span class="tt"><b>${x.name}</b><span class="mute">${x.look}</span></span></summary>
+    <div class="in"><ol>${x.how.map((h) => `<li>${h}</li>`).join('')}</ol>${x.note ? `<p class="note">${x.note}</p>` : ''}${x.item ? mineRow(x.item) : ''}
+    <p class="pl"><a href="https://www.youtube.com/watch?v=${MORNING_SRC.v1}&t=${x.t}s" target="_blank" rel="noopener">Lihat di video, menit ${clock(x.t)}</a>${x.opt ? `<button class="link" data-act="pagi-skip" data-id="${x.id}">Tidak perlu di mobil saya</button>` : ''}</p></div></details>
+    <div class="yn" role="group">${b('ok', 'Aman', 'M5 12.5l4.5 4.5L19 7.5')}${b('no', 'Bermasalah', 'M12 5v9M12 18v.1')}</div>
+    <div class="pfx" role="status">${st === 'no' ? `<p>${x.fix}</p>` : ''}</div></li>`;
+}
+function morningPage() {
+  const m = morning(), part = (title, on) => `<section class="pg"><h2>${title}</h2><ol class="pcs">${MORNING.map((x, i) => (!!x.on === on ? morningCard(x, m, i) : '')).join('')}</ol></section>`;
+  return `<div class="panel dawn ${m.n === m.list.length ? 'full' : ''}" id="dawn" style="--p:${m.n / m.list.length}"><div id="dawn-say" aria-live="polite">${morningSay(m)}</div>
+    <svg class="sky" viewBox="0 0 300 130" aria-hidden="true"><defs><clipPath id="hz"><path d="M0 0H300V104H0z"/></clipPath></defs><g clip-path="url(#hz)"><g class="sun"><path class="rays" d="${Array.from({ length: 12 }, (_, i) => { const a = (i * Math.PI) / 6, p = (q) => `${(150 + q * Math.cos(a)).toFixed(1)} ${(54 + q * Math.sin(a)).toFixed(1)}`; return `M${p(38)}L${p(47)}`; }).join('')}"/><circle cx="150" cy="54" r="29"/></g></g><path class="hz" d="M8 104H292"/><path class="rf" d="M112 113H188M128 122H172"/></svg></div>
+  ${part('Sebelum mesin dinyalakan', false)}${part('Saat mesin menyala', true)}
+  <p class="small mute lead">Diringkas dari video Dokter Mobil Indonesia: <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v1}" target="_blank" rel="noopener">10 hal yang wajib dicek di pagi hari</a> dan <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v2}" target="_blank" rel="noopener">cek mesin di pagi hari</a>. Aplikasi ini tidak berafiliasi dengan mereka. Selalu utamakan buku manual mobil Anda. Centang dimulai lagi setiap hari dan hanya tersimpan di perangkat ini.</p>`;
+}
+/** Perbarui kartu dan matahari di tempat, supaya rincian yang sedang terbuka tidak tertutup. */
+function markMorning(id, val) {
+  const card = $(`[data-pc="${id}"]`), old = morning();
+  if (val) { if (old.v[id] === val) delete old.v[id]; else old.v[id] = val; }
+  keepMorning(old);
+  const m = morning(), st = m.v[id] || '', full = m.n === m.list.length;
+  if (!card) return render();
+  card.className = `pc ${st && `p-${st}`}`; card.querySelectorAll('.yn button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st));
+  $('.pfx', card).innerHTML = st === 'no' ? `<p>${MORNING.find((x) => x.id === id).fix}</p>` : '';
+  $('#dawn-say').innerHTML = morningSay(m); $('#dawn').style.setProperty('--p', m.n / m.list.length); $('#dawn').classList.toggle('full', full);
+  if (full && st) $('#dawn').scrollIntoView({ block: 'center', behavior: calm() ? 'auto' : 'smooth' });
+}
+function morningLink() {
+  const [a, b] = morningText(morning());
+  return `<a class="lastv" href="#panduan/pagi">${badge(SUN, 'sunb')}<span><b class="num">${a}</b><span class="mute num">${b}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`;
+}
+const GUIDES = { pagi: 'Cek pagi', ban: 'Kode ban', cairan: 'Cairan' };
 // Hubungan tips dengan foto dan item jadwal, supaya panduan bisa menampilkan kondisi mobil ini.
 const LINKS = { 'Oli Mesin': ['Oli Mesin', 's19', 's20'], 'Air Radiator / Coolant': ['Air Radiator', 's25'], 'Minyak Rem': ['Minyak Rem', 's8'], 'Oli Transmisi': ['Oli Transmisi', 's23', 's24'], 'Power Steering': ['', 's10'], 'Oli Kompresor AC': ['', 's16'] };
 const AXIS = 80000;
@@ -403,7 +462,7 @@ function fluidCard(t, n) {
 function guide(f) {
   const keys = Object.keys(GUIDES);
   return `<div class="head"><h1>Panduan</h1><div class="seg" style="--i:${keys.indexOf(f)}"><i class="ind" aria-hidden="true"></i>${keys.map((k) => `<a href="#panduan/${k}" ${k === f ? 'aria-current="true"' : ''}>${GUIDES[k]}</a>`).join('')}</div></div>
-  ${f === 'ban' ? `<div class="panel tyre" id="tyre">${tireBox()}</div><p class="mute lead">Kode ini tercetak di dinding samping ban. Ketuk tiap bagian untuk melihat artinya.</p>`
+  ${f === 'pagi' ? morningPage() : f === 'ban' ? `<div class="panel tyre" id="tyre">${tireBox()}</div><p class="mute lead">Kode ini tercetak di dinding samping ban. Ketuk tiap bagian untuk melihat artinya.</p>`
     : `<p class="mute lead">Banyak mobil rusak bukan karena umur, tapi karena cairan jarang diganti. Cairan punya umur pakai, jadi jangan menunggu habis atau rusak.</p>
   <div class="fls">${[TIPS.slice(0, 4), TIPS.slice(4)].map((col, c) => `<div>${col.map((t, i) => fluidCard(t, c * 4 + i)).join('')}</div>`).join('')}</div>
   <p class="small mute lead">Sumber: <a href="${TIPS_SOURCE}" target="_blank" rel="noopener">Komunitas Honda Brio Club Indonesia</a>. Selalu utamakan buku manual mobil Anda.</p>`}`;
@@ -764,6 +823,9 @@ const ACT = {
   'del-item': async (d) => { if (await ask('Hapus perawatan ini?', 'Perawatan ini hilang dari jadwal. Catatan servisnya tetap ada di Riwayat.', 'Hapus')) { state.items = state.items.filter((i) => i.id !== d.id); dlg.close(); save('Perawatan dihapus.'); } },
   fuel: () => fuelDialog(), 'edit-fuel': (d) => fuelDialog(state.fuel.find((f) => f.id === d.id)), 'fuel-pt': (d) => pickFuel(d.id),
   'del-fuel': async (d) => { if (await ask('Hapus pengisian ini?', 'Km per liter akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.fuel = others(d.id); dlg.close(); save('Pengisian dihapus.'); } },
+  pagi: (d) => markMorning(d.id, d.v),
+  'pagi-reset': () => { keepMorning({ ...morning(), v: {} }); render(); },
+  'pagi-skip': (d) => { const m = morning(); m.skip = m.skip.includes(d.id) ? m.skip.filter((x) => x !== d.id) : [...m.skip, d.id]; delete m.v[d.id]; keepMorning(m); render(); },
   settings: settingsDialog,
   odo: () => open('Perbarui odometer', numField('Angka odometer sekarang', 'odo', state.car.odo, 'km', 'autofocus class="huge"'), SAVE, (fd) => {
     const v = getNum(fd, 'odo'); if (v == null) return fail('Isi angka odometer.');
