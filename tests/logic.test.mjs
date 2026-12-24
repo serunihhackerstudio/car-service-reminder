@@ -35,3 +35,19 @@ test('urutan & ICS', () => {
 test('validasi', () => {
   assert.throws(() => normalize({})); assert.equal(isDate('2026-02-30'), false);
 });
+
+test('BBM: isi penuh ke isi penuh', async () => {
+  const { fuelLog, normalize: nz } = await import('../js/logic.js');
+  const f = (id, km, liters, o = {}) => ({ id, date: '2026-12-01', km, liters, cost: liters * 10000, full: true, gap: false, ...o });
+  const a = fuelLog([f('c', 14720, 20), f('a', 14000, 35), f('b', 14420, 30)]);
+  assert.deepEqual(a.segs.map((s) => [s.id, s.km, s.liters, s.kml]), [['b', 420, 30, 14], ['c', 300, 20, 15]]);
+  assert.equal(a.avg, 720 / 50); assert.equal(a.perKm, 500000 / 720);
+  // Isi sebagian dijumlahkan; pengisian terlewat memulai ulang; biaya kosong tidak merusak biaya per km.
+  const b = fuelLog([f('p0', 900, 5, { full: false }), f('a', 1000, 30), f('p', 1200, 10, { full: false }), f('b', 1420, 20, { cost: null }), f('g', 2500, 30, { gap: true }), f('h', 2800, 20)]);
+  assert.deepEqual(b.log.map((x) => x.state), ['lepas', 'awal', 'sebagian', 'hasil', 'awal', 'hasil']);
+  assert.deepEqual(b.segs.map((s) => s.kml), [14, 15]); assert.equal(b.segs[0].cost, null); assert.equal(b.perKm, 200000 / 300);
+  assert.deepEqual(fuelLog([]), { log: [], segs: [], avg: null, perKm: null });
+  assert.deepEqual(fuelLog([f('x', 10, 5), f('y', 10, 5)]).segs, []);
+  const n = nz({ items: [{ id: 's1', name: 'x' }], history: [], fuel: [f('a', 10, 30.4567), f('b', 10, 0), f('c', null, 3), { id: 'd' }] });
+  assert.deepEqual(n.fuel.map((x) => x.liters), [30.457]); assert.deepEqual(nz({ items: n.items, history: [] }).fuel, []);
+});

@@ -4,7 +4,7 @@ Aplikasi pengingat jadwal servis mobil berdasarkan waktu dan kilometer. HTML, CS
 
 - **Data awal** ada di `js/data.js`, disalin dari spreadsheet (jadwal, kode ban, cairan, tips).
 - **Data pengguna** tersimpan di browser (localStorage). Cadangkan lewat Pengaturan.
-- **Perhitungan jadwal** ada di `js/logic.js`.
+- **Perhitungan jadwal dan km per liter** ada di `js/logic.js`. Km per liter dihitung dari isi penuh ke isi penuh.
 
 ## Deploy
 

@@ -48,3 +48,18 @@ test('skrip asli: simpan, bentrok, tab lama aman, teks bukan rumus', async (t) =
   b.s = edit(b.s, 200, (s) => { s.history = []; }); await b.sync(); await a.sync(); assert.equal(a.s.history.length, 0);
   await assert.rejects(syncOnce({ url: 'x', kode: 'salah' }, () => a.s, () => {}, () => ({})), /Kode rahasia salah/);
 });
+
+test('BBM: gabung, hapus, dan tab di Sheet; skrip lama tetap jalan', async (t) => {
+  const { sheetViews } = await import('../js/logic.js');
+  const fill = (id, km) => ({ id, date: '2026-12-01', km, liters: 30, cost: 300000, kind: '=x', full: true, gap: false });
+  const g = fakeScript(), cfg = { url: 'x', kode: g.kode }; let old = false;
+  t.mock.method(globalThis, 'fetch', async (_, o) => { const j = JSON.parse(g.post(o.body)); if (old) { delete j.versi; delete j.perlu; } return new Response(JSON.stringify(j)); });
+  const dev = (s) => ({ s, sync() { return syncOnce(cfg, () => this.s, (n) => { this.s = n; }, (x) => sheetViews(x, '2026-12-24')); } });
+  const a = dev(edit(fresh(), 10, (s) => s.fuel.push(fill('f1', 1000)))), b = dev(edit(fresh(), 20, (s) => s.fuel.push(fill('f2', 1420))));
+  assert.equal(await a.sync(), 2); await b.sync(); await a.sync();
+  assert.equal(a.s.fuel.length, 2); assert.equal(canonical(a.s), canonical(b.s));
+  assert.deepEqual([...g.tabs['Servisku BBM'].cells[1]].slice(1), [1420, 30, 300000, "'=x", 'Penuh', 14]);
+  delete g.tabs['Servisku BBM']; await a.sync(); assert.equal(g.tabs['Servisku BBM'].cells.length, 3); // tab dibuat walau data sama
+  b.s = edit(b.s, 50, (s) => { s.fuel = s.fuel.filter((x) => x.id !== 'f1'); }); await b.sync(); await a.sync(); assert.deepEqual(a.s.fuel.map((x) => x.id), ['f2']);
+  old = true; a.s = edit(a.s, 90, (s) => s.fuel.push(fill('f3', 1900))); assert.equal(await a.sync(), 1); await b.sync(); assert.equal(b.s.fuel.length, 2);
+});

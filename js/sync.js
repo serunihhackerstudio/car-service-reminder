@@ -1,5 +1,5 @@
 // Komunikasi dengan Google Apps Script (apps-script/Servisku.gs).
-import { merge, normalize, canonical } from './logic.js?v=6';
+import { merge, normalize, canonical } from './logic.js?v=7';
 
 const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/)?(?:macros\/)?(?:[\w.-]+\/)?(?:macros\/)?s\/[\w-]+\/exec$/;
 export const validUrl = (u) => URL_RE.test(u);
@@ -33,7 +33,7 @@ async function call(cfg, body) {
 
 /**
  * Ambil, gabung, lalu simpan bila ada yang baru. get() mengembalikan data lokal terkini;
- * apply() menerima hasil gabungan. Bila perangkat lain menyimpan bersamaan, gabung ulang.
+ * apply() menerima hasil gabungan. Mengembalikan versi skrip di Sheet (1 = belum punya tab BBM). Bila perangkat lain menyimpan bersamaan, gabung ulang.
  */
 export async function syncOnce(cfg, get, apply, views) {
   let r = await call(cfg, { aksi: 'ambil' });
@@ -41,9 +41,9 @@ export async function syncOnce(cfg, get, apply, views) {
     const remote = r.data ? normalize(r.data) : null;
     if (remote) apply(merge(get(), remote));
     const mine = get(), sent = canonical(mine);
-    if (remote && canonical(remote) === sent) return;
+    if (remote && canonical(remote) === sent && !r.perlu) return r.versi || 1;
     r = await call(cfg, { aksi: 'simpan', rev: r.rev, data: mine, ...views(mine) });
-    if (r.ok) return;
+    if (r.ok) return r.versi || 1;
   }
   throw fail('', 'data terus berubah dari perangkat lain, coba lagi');
 }

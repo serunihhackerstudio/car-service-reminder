@@ -49,6 +49,24 @@ export function evaluate(item, state, today) {
   return r;
 }
 
+/** Hitung km per liter dengan metode isi penuh ke isi penuh. Isi sebagian ikut dijumlahkan ke isi penuh berikutnya. */
+export function fuelLog(fuel) {
+  const log = [], segs = [];
+  let start = null, liters = 0, cost = 0;
+  const from = (f) => { start = f; liters = 0; cost = 0; };
+  for (const f of [...fuel].sort((a, b) => a.km - b.km || a.date.localeCompare(b.date))) {
+    if (f.gap) start = null; // ada pengisian yang tidak tercatat, jadi hitungan dimulai lagi
+    if (!start) { if (f.full) from(f); log.push({ f, seg: null, state: f.full ? 'awal' : 'lepas' }); continue; }
+    liters += f.liters; cost = cost == null || f.cost == null ? null : cost + f.cost;
+    if (!f.full) { log.push({ f, seg: null, state: 'sebagian' }); continue; }
+    const km = f.km - start.km, seg = km > 0 ? { id: f.id, date: f.date, km, liters, cost, kml: km / liters } : null;
+    if (seg) segs.push(seg);
+    log.push({ f, seg, state: seg ? 'hasil' : 'awal' }); from(f);
+  }
+  const sum = (xs, k) => xs.reduce((a, x) => a + x[k], 0), paid = segs.filter((s) => s.cost != null);
+  return { log, segs, avg: segs.length ? sum(segs, 'km') / sum(segs, 'liters') : null, perKm: paid.length ? sum(paid, 'cost') / sum(paid, 'km') : null };
+}
+
 const ORDER = { over: 0, soon: 1, ok: 2, unset: 3 };
 export const evaluateAll = (state, today) => state.items.map((i) => evaluate(i, state, today))
   .sort((a, b) => ORDER[a.status] - ORDER[b.status] || (a.rank === b.rank ? 0 : a.rank - b.rank));
@@ -84,6 +102,7 @@ export function buildICS(results, today, stamp, carName) {
 }
 
 const numOrNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) || Number(v) < 0 ? null : Math.round(Number(v)));
+const decimal = (v) => { const n = Math.round(Number(v) * 1000) / 1000; return n > 0 && n < 1000 ? n : null; };
 const str = (v, max = 300) => (typeof v === 'string' ? v.slice(0, max) : '');
 
 /** Bersihkan data dari penyimpanan / file cadangan. Melempar error bila bukan data Servisku. */
@@ -99,8 +118,11 @@ export function normalize(raw) {
     names: h.names && typeof h.names === 'object' ? Object.fromEntries(Object.entries(h.names).map(([k, v]) => [k, str(v, 120)])) : {},
     u: numOrNull(h.u) || 0,
   }));
+  const fuel = (Array.isArray(raw.fuel) ? raw.fuel : []).filter((f) => f && /^[\w-]+$/.test(f.id) && isDate(f.date) && numOrNull(f.km) != null && decimal(f.liters)).map((f) => ({
+    id: String(f.id), date: f.date, km: numOrNull(f.km), liters: decimal(f.liters), cost: numOrNull(f.cost), kind: str(f.kind, 40), full: f.full !== false, gap: f.gap === true, u: numOrNull(f.u) || 0,
+  }));
   return {
-    v: 2, items, history,
+    v: 2, items, history, fuel,
     deleted: raw.deleted && typeof raw.deleted === 'object' ? Object.fromEntries(Object.entries(raw.deleted).filter(([k, t]) => /^[\w-]+$/.test(k) && numOrNull(t)).map(([k, t]) => [k, numOrNull(t)])) : {},
     car: { name: str(raw.car?.name, 60) || 'Mobil Saya', plate: str(raw.car?.plate, 15), odo: numOrNull(raw.car?.odo), u: numOrNull(raw.car?.u) || 0 },
     settings: { warnDays: numOrNull(raw.settings?.warnDays) ?? 30, warnKm: numOrNull(raw.settings?.warnKm) ?? 1000, u: numOrNull(raw.settings?.u) || 0 },
@@ -110,7 +132,7 @@ export function normalize(raw) {
 /* ---------- sinkronisasi ----------
    u = waktu perubahan terakhir (ms). deleted = { id: waktu hapus }. Data awal bernilai u = 0,
    sehingga perangkat baru tidak pernah menimpa data yang sudah pernah diubah. */
-const LISTS = ['items', 'history'], SINGLES = ['car', 'settings'];
+const LISTS = ['items', 'history', 'fuel'], SINGLES = ['car', 'settings'];
 const bare = (x) => JSON.stringify({ ...x, u: 0 });
 
 /** Tandai apa saja yang berubah, ditambah, atau dihapus dibanding prev. */
@@ -146,7 +168,7 @@ export function merge(a, b) {
 }
 export function canonical(s) {
   const by = (x) => [...x].sort((p, q) => (p.id < q.id ? -1 : 1));
-  return JSON.stringify([by(s.items), by(s.history), s.car, s.settings, Object.entries(s.deleted).sort(([p], [q]) => (p < q ? -1 : 1))]);
+  return JSON.stringify([by(s.items), by(s.history), by(s.fuel), s.car, s.settings, Object.entries(s.deleted).sort(([p], [q]) => (p < q ? -1 : 1))]);
 }
 
 /** Baris untuk tab yang mudah dibaca di Google Sheet. */
@@ -155,5 +177,6 @@ export function sheetViews(state, today) {
   return {
     riwayat: [...state.history].sort((a, b) => b.date.localeCompare(a.date)).map((h) => [h.date, h.km, h.items.map((i) => names.get(i) || h.names[i] || 'Perawatan terhapus').join(', '), h.cost, h.place, h.note]),
     jadwal: evaluateAll({ ...state, items: state.items.filter((i) => i.active) }, today).map((r) => [r.item.name, r.item.km, r.item.days, r.last?.date ?? null, r.last?.km ?? null, r.dueDate, r.dueKm]),
+    bbm: fuelLog(state.fuel).log.reverse().map(({ f, seg }) => [f.date, f.km, f.liters, f.cost, f.kind, f.full ? 'Penuh' : 'Sebagian', seg && Math.round(seg.kml * 100) / 100]),
   };
 }

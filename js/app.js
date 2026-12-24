@@ -1,12 +1,13 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=6';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=6';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=6';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=7';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=7';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=7';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const nf = new Intl.NumberFormat('id-ID');
 const df = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const num = (n) => nf.format(n);
 const date = (iso) => df.format(new Date(`${iso}T00:00:00Z`));
 const uid = () => `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -123,6 +124,12 @@ function upcoming(rs) {
   }).join('');
 }
 
+function fuelLink() {
+  const F = fuelLog(state.fuel), tr = fuelTrend(F);
+  const [a, b] = F.avg != null ? [`Rata-rata ${nf1.format(F.avg)} km per liter`, `Terakhir ${nf1.format(F.segs.at(-1).kml)}${tr ? `, ${tr.text}` : ''}`] : state.fuel.length ? ['Menunggu isi penuh berikutnya', 'Km per liter dihitung setelah Anda mencatatnya'] : ['Hitung km per liter mobil Anda', 'Catat setiap kali isi bensin'];
+  return `<a class="lastv" href="#bbm">${badge(PUMP)}<span><b class="num">${a}</b><span class="mute num">${b}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`;
+}
+
 function home() {
   const rs = results(), c = count(rs), last = [...state.history].sort((a, b) => b.date.localeCompare(a.date) || (b.km ?? 0) - (a.km ?? 0))[0], due = rs.filter((r) => r.status === 'over' || r.status === 'soon');
   const next = upcoming(rs), first = rs[0], { car } = state, since = last?.km != null && car.odo >= last.km ? car.odo - last.km : null;
@@ -145,6 +152,7 @@ function home() {
   <section><div class="head"><h2>Perlu dikerjakan</h2>${due.length > 1 ? `<button class="link" data-act="log" data-ids="${dueIds}">Catat semua sekaligus</button>` : ''}</div>
     ${due.length ? cards(due).replace('class="cards"', `class="cards slide${due.length > 1 ? '' : ' one'}" ${due.length > 1 ? 'tabindex="0" role="group" aria-label="Perawatan yang perlu dikerjakan"' : ''}`) : `<div class="clear"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="21" pathLength="1"/><path d="M15 25l6.5 6.5L34 18" pathLength="1"/></svg><div><h3>${c.ok ? 'Semua beres' : 'Belum ada yang bisa dihitung'}</h3><p class="mute">${c.ok ? 'Perawatan yang tercatat masih dalam jadwal.' : 'Catat servis terakhir mobil Anda untuk memulai.'}</p></div></div>`}</section>
   ${next ? `<section><div class="head"><h2>Berikutnya</h2><button class="link" data-act="ics">Pasang ke kalender</button></div><ul class="ups">${next}</ul><a class="btn more" href="#jadwal">Lihat semua jadwal</a></section>` : ''}
+  <section><h2>Konsumsi BBM</h2>${fuelLink()}</section>
   ${last ? `<section><h2>Servis terakhir</h2><a class="lastv" href="#riwayat">${badge(WRENCH)}<span><b class="num">${date(last.date)}${last.place ? `, ${esc(last.place)}` : ''}</b><span class="mute num">${last.items.length} perawatan, ${ago(diffDays(today(), last.date)).toLowerCase()}${since ? `. Sudah ${num(since)} km sejak itu` : ''}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a></section>` : ''}`;
 }
 
@@ -232,6 +240,90 @@ function historyPage() {
   ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${hs.filter((h) => h.date.startsWith(y)).map((h) => entry(h, hs.indexOf(h))).join('')}</ol></section>`).join('')}`;
 }
 
+/* ---------- BBM ---------- */
+const PUMP = '<path d="M5 20.5V5.5A2 2 0 0 1 7 3.5h5a2 2 0 0 1 2 2v15M3.5 20.5h12M7.5 7h4v3.5h-4zM14 12h1.5a1.5 1.5 0 0 1 1.5 1.5V17a1.7 1.7 0 0 0 3.4 0V9.5L17.5 6.5"/>';
+/** Pengisian terakhir dibanding rata-rata pengisian sebelumnya. */
+function fuelTrend({ segs }) {
+  if (segs.length < 2) return null;
+  const last = segs.at(-1), old = segs.slice(0, -1), base = old.reduce((a, x) => a + x.km, 0) / old.reduce((a, x) => a + x.liters, 0), pc = Math.round((last.kml / base - 1) * 100);
+  return { pc, warn: pc <= -15, text: Math.abs(pc) < 3 ? 'sama seperti biasanya' : `${Math.abs(pc)}% lebih ${pc > 0 ? 'hemat' : 'boros'} dari biasanya` };
+}
+const segText = (x) => `${date(x.date)}: ${nf1.format(x.kml)} km per liter, ${num(x.km)} km dengan ${num(Math.round(x.liters * 100) / 100)} liter`;
+function fuelChart({ segs, avg }) {
+  const xs = segs.slice(-12); if (xs.length < 2) return '';
+  const v = xs.map((x) => x.kml), lo = Math.max(0, Math.floor(Math.min(avg, ...v) - 0.5)), hi = Math.ceil(Math.max(avg, ...v) + 0.5);
+  const x = (i) => ((i + 0.5) / xs.length) * 100, y = (k) => (1 - (k - lo) / (hi - lo)) * 100, n = xs.length - 1;
+  return `<div class="fch"><div class="fh"><p>km per liter, ${xs.length} pengisian terakhir</p><p class="key"><i aria-hidden="true"></i>rata-rata</p></div>
+    <div class="plot"><span class="yl num" style="top:0">${hi}</span><span class="yl num" style="top:100%">${lo}</span>
+      <div class="pa"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="gr" d="M0 0H100M0 50H100M0 100H100"/><path class="av" d="M0 ${y(avg)}H100"/></svg>
+      <svg class="ln" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${xs.map((s, i) => `${x(i)} ${y(s.kml)}`).join('L')}"/></svg>
+      ${xs.map((s, i) => `<button class="pt" style="left:${x(i)}%;width:${100 / xs.length}%;--y:${y(s.kml)}%;--n:${i}" data-act="fuel-pt" data-id="${s.id}" aria-pressed="${i === n}" aria-label="${segText(s)}"><i></i></button>`).join('')}</div></div>
+    <div class="xl num" aria-hidden="true"><span>${date(xs[0].date)}</span><span>${date(xs[n].date)}</span></div>
+    <p class="rd num" id="fuel-rd" aria-live="polite">${segText(xs[n])}</p></div>`;
+}
+function pickFuel(id) {
+  const x = fuelLog(state.fuel).segs.find((q) => q.id === id), rd = $('#fuel-rd'); if (!x || rd.textContent === segText(x)) return;
+  document.querySelectorAll('.pt').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
+  rd.textContent = segText(x);
+}
+const FUEL_STATE = { awal: ['Titik awal hitungan', 'Km per liter muncul setelah isi penuh berikutnya.'], sebagian: ['Isi sebagian', 'Liternya ikut dihitung pada isi penuh berikutnya.'], lepas: ['Isi sebagian', 'Belum bisa dihitung karena belum ada isi penuh sebelumnya.'] };
+function fuelPage() {
+  const F = fuelLog(state.fuel), { log, segs, avg, perKm } = F, tr = fuelTrend(F), rows = [...log].reverse();
+  const head = '<div class="head"><h1>Konsumsi BBM</h1><button class="btn pri" data-act="fuel">Catat isi bensin</button></div>';
+  if (!rows.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${PUMP}</svg></span><h2>Berapa km per liter mobil Anda?</h2>
+    <ol class="how"><li><b>Isi bensin sampai penuh</b>, lalu catat odometer dan liternya di sini.</li><li><b>Pakai mobil seperti biasa.</b></li><li><b>Isi penuh lagi dan catat.</b> Km per liter langsung dihitung.</li></ol><button class="btn pri" data-act="fuel">Catat isi bensin pertama</button></div>`;
+  const month = today().slice(0, 7), paid = state.fuel.filter((f) => f.date.startsWith(month) && f.cost != null), last = segs.at(-1);
+  const stats = [['Biaya per km', perKm == null ? '–' : `Rp${num(Math.round(perKm))}`], [`Biaya ${monthName(month, { month: 'long' })}`, paid.length ? `Rp${num(paid.reduce((a, f) => a + f.cost, 0))}` : '–'], ['Jarak terhitung', segs.length ? `${num(segs.reduce((a, x) => a + x.km, 0))} km` : '–']];
+  const entry = ({ f, seg, state: st }, n) => {
+    const [d, m] = date(f.date).split(' '), per = f.cost != null ? `Rp${num(Math.round(f.cost / f.liters))} per liter` : '', [title, hint] = seg ? [`${nf1.format(seg.kml)} km per liter`, `Menempuh ${num(seg.km)} km${seg.liters !== f.liters ? ` dengan ${num(Math.round(seg.liters * 100) / 100)} liter` : ''}`] : FUEL_STATE[st];
+    return `<li class="visit ${seg ? '' : 'dim'}" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div>
+      <article><div class="hd"><div><h3 class="num">${title}</h3><p class="mute small num"><span class="sr">${date(f.date)}. </span>${num(f.km)} km${f.kind ? `, ${esc(f.kind)}` : ''}</p></div>${f.cost != null ? `<p class="cost num">Rp${num(f.cost)}</p>` : ''}</div>
+      <p class="fl-l num"><b>${num(f.liters)} liter</b>${per ? `<span class="mute">${per}</span>` : ''}</p>
+      <div class="ft"><span class="mute small num">${hint}</span><button class="link" data-act="edit-fuel" data-id="${f.id}" aria-label="Ubah pengisian ${date(f.date)}">Ubah</button></div></article></li>`;
+  };
+  const years = [...new Set(rows.map((x) => x.f.date.slice(0, 4)))];
+  return `${head}<div class="panel sum fuel"><div><p class="lab">Rata-rata</p>${avg == null ? `<p class="big">Belum ada hasil</p><p class="when">${log.some((x) => x.f.full) ? 'Isi penuh sekali lagi, lalu catat. Km per liter akan muncul di sini.' : 'Catat satu pengisian penuh sebagai titik awal hitungan.'}</p>` : `<p class="big num"><span data-count="${avg}" data-dec>${nf1.format(avg)}</span> <small>km per liter</small></p><p class="when num">Terakhir ${nf1.format(last.kml)}${tr ? `, ${tr.text}` : ' dari satu pengisian'}</p>`}</div>
+    <dl class="num">${stats.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>${fuelChart(F)}</div>
+  ${tr?.warn ? `<div class="clear tipb">${badge(PATHS.warn, 'red')}<div><h3>Lebih boros dari biasanya</h3><p class="mute">Kalau rute dan kemacetannya sama, periksa tekanan ban, filter udara, busi, dan oli mesin.</p></div></div>` : ''}
+  ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${rows.map((x, i) => (x.f.date.startsWith(y) ? entry(x, i) : '')).join('')}</ol></section>`).join('')}`;
+}
+
+const readFuel = (fd, id) => ({ id, date: getStr(fd, 'date'), km: getNum(fd, 'km'), liters: Number(getStr(fd, 'liters').replace(',', '.')) || null, cost: getNum(fd, 'cost'), kind: getStr(fd, 'kind'), full: fd.has('full'), gap: fd.has('gap') });
+const others = (id) => state.fuel.filter((f) => f.id !== id);
+function fuelDialog(rec) {
+  const id = rec?.id || uid(), prev = [...others(id)].sort((a, b) => b.km - a.km)[0], kinds = [...new Set([...state.fuel.map((f) => f.kind).filter(Boolean), 'Pertalite', 'Pertamax', 'Pertamax Turbo'])];
+  open(rec ? 'Ubah pengisian' : 'Catat isi bensin', `<div class="res num" id="res" aria-live="polite"></div>
+    <div class="two">${numField('Odometer', 'km', rec?.km, 'km', prev && !rec ? `placeholder="${num(prev.km)}"` : '')}<label class="f">Jumlah<span class="un-in"><input name="liters" value="${rec ? num(rec.liters) : ''}" autocomplete="off" inputmode="decimal" data-dec><span aria-hidden="true">liter</span></span></label></div>
+    <div class="two">${numField('Total bayar', 'cost', rec?.cost, 'Rp')}${field('Jenis BBM', 'kind', rec ? rec.kind : [...state.fuel].sort((a, b) => b.km - a.km)[0]?.kind, 'maxlength="40" list="kinds"')}</div><datalist id="kinds">${kinds.map((k) => `<option value="${esc(k)}">`).join('')}</datalist>
+    <div>${field('Tanggal', 'date', rec?.date || today(), `type="date" max="${today()}"`)}<div class="qd"><button type="button" data-act="qdate" data-d="${today()}">Hari ini</button><button type="button" data-act="qdate" data-d="${yesterday()}">Kemarin</button></div></div>
+    <div class="bk">${toggle('full', !rec || rec.full, 'Diisi sampai penuh', 'Km per liter dihitung dari isi penuh ke isi penuh')}${prev || rec ? toggle('gap', rec?.gap, 'Ada pengisian yang terlewat', 'Nyalakan jika pengisian sebelum ini tidak dicatat') : ''}</div>`,
+  `${rec ? `<button type="button" class="btn bad" data-act="del-fuel" data-id="${id}">Hapus</button>` : ''}${SAVE}`, (fd) => {
+    const f = readFuel(fd, id);
+    if (f.km == null) return fail('Isi angka odometer saat mengisi bensin.');
+    if (!f.liters) return fail('Isi jumlah liter, lihat di struk atau layar pompa.');
+    if (!isDate(f.date)) return fail('Isi tanggal pengisian.');
+    if (diffDays(f.date, today()) > 0) return fail('Tanggal pengisian tidak boleh di masa depan.');
+    const bad = others(id).find((o) => o.km === f.km || (o.date < f.date && o.km > f.km) || (o.date > f.date && o.km < f.km));
+    if (bad) return fail(`Odometer tidak cocok dengan pengisian ${date(bad.date)} di ${num(bad.km)} km. Periksa angka atau tanggalnya.`);
+    state.fuel = [...others(id), f];
+    if (state.car.odo == null || f.km > state.car.odo) state.car.odo = f.km;
+    const seg = fuelLog(state.fuel).segs.find((x) => x.id === id);
+    dlg.close(); save(seg ? `Tersimpan: ${nf1.format(seg.kml)} km per liter.` : 'Pengisian bensin tersimpan.');
+  }, { lead: badge(PUMP), sub: prev && !rec ? `Terakhir ${date(prev.date)}, ${num(prev.km)} km` : rec ? date(rec.date) : 'Lihat angkanya di struk' });
+  dlg.fuelId = id; preview(); markDate();
+}
+/** Hasil langsung terlihat selagi mengisi. */
+function preview() {
+  const box = $('#res', dlg); if (!box) return;
+  const f = readFuel(new FormData($('form', dlg)), dlg.fuelId), ready = f.km != null && f.liters && isDate(f.date);
+  const hit = ready && fuelLog([...others(f.id), f]).log.find((x) => x.f.id === f.id), seg = hit?.seg;
+  const odd = seg && (seg.kml > 40 || seg.kml < 3);
+  box.className = `res num ${odd ? 'odd' : seg ? 'on' : ''}`;
+  const html = seg ? `<b>${nf1.format(seg.kml)}<small> km per liter</small></b><span>${odd ? 'Angkanya tidak wajar. Periksa odometer dan liternya.' : `${num(seg.km)} km dengan ${num(Math.round(seg.liters * 100) / 100)} liter${seg.cost != null ? `, Rp${num(Math.round(seg.cost / seg.km))} per km` : ''}`}</span>`
+    : `<span>${hit ? FUEL_STATE[hit.state].join('. ') : 'Isi odometer dan liter untuk melihat hasilnya.'}</span>`;
+  if (box.innerHTML !== html) box.innerHTML = html;
+}
+
 let tire = 0, spin = 0;
 function tireSVG() {
   const t = (i, x) => `<tspan data-t="${i}" ${i === tire ? 'class="on"' : ''}>${x}</tspan>`;
@@ -270,7 +362,7 @@ function fluidCard(t, n) {
     <span class="tt"><b>${t.name}</b><span class="mute num">${/^(Ganti|Cek)/.test(lab) ? '' : `${lab}: `}${val}</span></span></summary>
     <div class="in"><p>${t.use}</p>
     ${mine ? `<button class="mine" data-act="item" data-id="${mine.item.id}">${ring(mine)}<span><span class="small mute">Di mobil Anda</span><b class="left ${mine.status} num">${leftText(mine)}</b></span></button>` : ''}
-    ${km.length ? `<dl class="rgs num">${km.map(rangeRow).join('')}</dl><p class="ax num" aria-hidden="true"><span>0</span><span>40.0</span><span>80.0 km</span></p>` : ''}
+    ${km.length ? `<dl class="rgs num">${km.map(rangeRow).join('')}</dl><p class="ax num" aria-hidden="true"><span>0</span><span>40.000</span><span>80.000 km</span></p>` : ''}
     ${rest.length ? `<dl class="rgs num">${rest.map(rangeRow).join('')}</dl>` : ''}
     <p class="warn">${t.warn}</p>
     ${photos.length ? `<div class="photos">${photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>` : ''}</div></details>`;
@@ -286,14 +378,14 @@ function guide(f) {
 
 /* ---------- navigasi ---------- */
 const NAV = [['beranda', 'Beranda', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['jadwal', 'Jadwal', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
-  ['riwayat', 'Riwayat', '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'], ['panduan', 'Panduan', '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>']];
+  ['bbm', 'BBM', PUMP], ['riwayat', 'Riwayat', '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'], ['panduan', 'Panduan', '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>']];
 const SUBS = { jadwal: FILTERS, panduan: GUIDES };
 function route() {
   const [a, b = ''] = location.hash.slice(1).split('/'), p = NAV.some((n) => n[0] === a) ? a : 'beranda', subs = SUBS[p] || {};
   return { p, f: Object.hasOwn(subs, b) || (p === 'jadwal' && isMonth(b)) ? b : Object.keys(subs)[0] || '' };
 }
 $('#nav').innerHTML = `<i class="ind" aria-hidden="true"></i>${NAV.map(([k, l, i]) => `<a href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</a>`).join('')}`;
-const PAGES = { beranda: home, jadwal: () => schedule(route().f), riwayat: historyPage, panduan: () => guide(route().f) };
+const PAGES = { beranda: home, jadwal: () => schedule(route().f), bbm: fuelPage, riwayat: historyPage, panduan: () => guide(route().f) };
 const pos = (p) => NAV.findIndex((n) => n[0] === p);
 let page = route().p, filter = route().f;
 
@@ -309,6 +401,7 @@ function render(enter = false) {
   main.innerHTML = PAGES[p]();
   main.classList.toggle('enter', enter);
   if (p === 'beranda') animateHome(enter);
+  if (p === 'bbm' && enter && !calm()) countAll();
 }
 
 /** Jarum menyapu penuh saat masuk, seperti kontak mobil dinyalakan; sesudah itu hanya bergerak dari nilai lama. */
@@ -326,13 +419,15 @@ function animateHome(enter) {
     const a = Number(old.padStart(odo.length, '0').at(i - odo.length)), b = Number(e.dataset.d);
     if (a !== b) e.animate([{ transform: `translateY(${-a * 10}%)` }, { transform: `translateY(${-b * 10}%)` }], { duration: 700 + (odo.length - i) * 110, easing: EASE });
   });
-  if (enter) document.querySelectorAll('[data-count]').forEach((e) => countUp(e, Number(e.dataset.count)));
+  if (enter) countAll();
 }
+const countAll = () => document.querySelectorAll('[data-count]').forEach((e) => countUp(e, Number(e.dataset.count)));
 function countUp(e, to, t0 = performance.now(), ms = 1100) {
   if (!to) return;
   const step = (t) => {
     const k = Math.min(1, Math.max(0, (t - t0) / ms));
-    e.textContent = Math.round(to * (1 - (1 - k) ** 3));
+    const v = to * (1 - (1 - k) ** 3);
+    e.textContent = 'dec' in e.dataset ? nf1.format(v) : Math.round(v);
     if (k < 1 && e.isConnected) requestAnimationFrame(step);
   };
   e.textContent = 0; requestAnimationFrame(step);
@@ -524,7 +619,7 @@ function restore() {
   i.onchange = async () => {
     try {
       const next = normalize(JSON.parse(await i.files[0].text()));
-      if (!(await ask('Pulihkan cadangan ini?', `Semua data sekarang diganti dengan isi cadangan: ${next.items.length} perawatan dan ${next.history.length} catatan servis.`, 'Pulihkan'))) return;
+      if (!(await ask('Pulihkan cadangan ini?', `Semua data sekarang diganti dengan isi cadangan: ${next.items.length} perawatan, ${next.history.length} catatan servis, dan ${next.fuel.length} pengisian BBM.`, 'Pulihkan'))) return;
       state = next; dlg.close(); save('Cadangan dipulihkan.');
     } catch { fail('File ini bukan cadangan Servisku yang valid.'); }
   };
@@ -545,7 +640,7 @@ function showSync() {
   const b = $('#sync'); b.hidden = !sync.cfg;
   b.dataset.s = sync.busy ? 'busy' : sync.error ? 'err' : sync.at ? 'ok' : '';
   b.setAttribute('aria-label', `Google Sheet: ${syncText()}`);
-  const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); }
+  const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); $('#sync-up').hidden = sync.ver !== 1; }
 }
 function syncSoon(ms = 1200) { if (!sync.cfg) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, ms); }
 function applyRemote(next) {
@@ -561,8 +656,8 @@ async function runSync() {
   const cfg = sync.cfg;
   sync.busy = true; showSync();
   try {
-    await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today()));
-    if (sync.cfg === cfg) { sync.error = ''; sync.at = new Date(); }
+    const ver = await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today()));
+    if (sync.cfg === cfg) { sync.error = ''; sync.at = new Date(); sync.ver = ver; }
   } catch (e) { if (sync.cfg === cfg) sync.error = e.message; }
   sync.busy = false; showSync();
   if (sync.again) { sync.again = false; syncSoon(0); }
@@ -578,6 +673,8 @@ function syncDialog() {
       <button type="button" class="btn pri" data-act="sync-now">Sinkronkan sekarang</button>
       <div><h3>Sambungkan perangkat lain</h3><p class="mute small">Salin tautan ini lalu buka di HP atau laptop Anda yang lain. Tautan berisi kode rahasia, jadi jangan bagikan ke orang lain.</p>
       <button type="button" class="btn" style="margin-top:10px" data-act="sync-link">Salin tautan sambungan</button></div>
+      <div id="sync-up" hidden><h3>Tampilkan BBM sebagai tab di Sheet</h3><p class="mute small">Catatan BBM sudah ikut tersinkron. Supaya juga tampil di tab "Servisku BBM", perbarui skripnya sekali: buka Ekstensi &gt; Apps Script, ganti seluruh isi editor dengan skrip ini, lalu simpan. Setelah itu buka Terapkan &gt; Kelola deployment, klik ikon pensil, pilih Versi baru, lalu Terapkan. URL dan kode rahasia tetap sama.</p>
+      <button type="button" class="btn" style="margin-top:10px" data-act="copy-script">Salin skrip terbaru</button></div>
       <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null, { lead: badge(PATHS.cloud) });
     return showSync();
   }
@@ -616,7 +713,7 @@ function acceptLink() {
 
 const ACT = {
   close: dismiss, 'ask-yes': () => reply(true), 'ask-no': () => reply(false),
-  qdate: (d) => { $('[name=date]', dlg).value = d.d; dirty = true; markDate(); },
+  qdate: (d) => { $('[name=date]', dlg).value = d.d; dirty = true; markDate(); preview(); },
   log: (d) => logDialog(d.id, undefined, d.ids?.split(' ')),
   lamp: (d) => {
     const rs = lampItems(d.i), [name, , ic] = LAMPS[d.i], st = rs[0]?.status || 'unset';
@@ -626,6 +723,8 @@ const ACT = {
   'del-log': async (d) => { if (await ask('Hapus catatan servis ini?', 'Jadwal berikutnya akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.history = state.history.filter((h) => h.id !== d.id); dlg.close(); save('Catatan dihapus.'); } },
   item: (d) => itemDialog(d.id), add: () => itemDialog(),
   'del-item': async (d) => { if (await ask('Hapus perawatan ini?', 'Perawatan ini hilang dari jadwal. Catatan servisnya tetap ada di Riwayat.', 'Hapus')) { state.items = state.items.filter((i) => i.id !== d.id); dlg.close(); save('Perawatan dihapus.'); } },
+  fuel: () => fuelDialog(), 'edit-fuel': (d) => fuelDialog(state.fuel.find((f) => f.id === d.id)), 'fuel-pt': (d) => pickFuel(d.id),
+  'del-fuel': async (d) => { if (await ask('Hapus pengisian ini?', 'Km per liter akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.fuel = others(d.id); dlg.close(); save('Pengisian dihapus.'); } },
   settings: settingsDialog,
   odo: () => open('Perbarui odometer', numField('Angka odometer sekarang', 'odo', state.car.odo, 'km', 'autofocus class="huge"'), SAVE, (fd) => {
     const v = getNum(fd, 'odo'); if (v == null) return fail('Isi angka odometer.');
@@ -643,7 +742,7 @@ const ACT = {
   },
   backup: () => { download(`servisku-${today()}.json`, JSON.stringify(state, null, 1), 'application/json'); toast('Cadangan diunduh.'); },
   restore,
-  reset: async () => { if (await ask('Kembali ke data awal?', `Semua perubahan dan riwayat dihapus, lalu diisi ulang dari data awal spreadsheet.${sync.cfg ? ' Riwayat di Google Sheet dan perangkat lain yang tersambung juga ikut terhapus.' : ''}`, 'Hapus semua')) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
+  reset: async () => { if (await ask('Kembali ke data awal?', `Semua perubahan, riwayat, dan catatan BBM dihapus, lalu diisi ulang dari data awal spreadsheet.${sync.cfg ? ' Riwayat dan BBM di Google Sheet dan perangkat lain yang tersambung juga ikut terhapus.' : ''}`, 'Hapus semua')) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
   sync: () => syncDialog(),
   'sync-now': async () => { if (await runSync()) toast('Data sudah sinkron.'); },
   'sync-off': async () => { if (await ask('Putuskan sambungan?', 'Data di perangkat ini dan di Google Sheet tetap ada, tetapi tidak lagi disamakan.', 'Putuskan')) { setCfg(null); dlg.close(); toast('Sambungan diputus.'); } },
@@ -658,8 +757,11 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'pq') { const q = e.target.value.trim().toLowerCase(); dlg.querySelectorAll('.pick li').forEach((li) => { li.hidden = !li.textContent.toLowerCase().includes(q); }); }
   if (e.target.name === 'items') countPicked();
   if (e.target.name === 'date') markDate();
+  if ('dec' in e.target.dataset) { const [a, ...b] = e.target.value.replace(/[^\d.,]/g, '').split(/[.,]/); e.target.value = a.slice(0, 3) + (b.length ? `,${b.join('').slice(0, 3)}` : ''); }
   if ('num' in e.target.dataset) { const d = e.target.value.replace(/\D/g, '').slice(0, 10); e.target.value = d ? num(Number(d)) : ''; }
+  if (dlg.contains(e.target)) preview();
 });
+for (const t of ['pointerover', 'focusin']) document.addEventListener(t, (e) => { const b = e.target.closest?.('.pt'); if (b) pickFuel(b.dataset.id); });
 // Tab lain mengubah data, atau aplikasi dibuka lagi di hari berikutnya.
 addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); saved = structuredClone(state); render(); } if (e.key === SYNC_KEY) { sync.cfg = loadCfg(); showSync(); } });
 let shown = today();
