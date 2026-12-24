@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=7';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=7';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=7';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=8';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=8';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=8';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -18,7 +18,18 @@ let state = load();
 let saved = structuredClone(state); // keadaan terakhir yang tersimpan, untuk mengetahui apa yang berubah
 function load() {
   let raw = null;
-  try { raw = localStorage.getItem(KEY); if (raw) { const d = JSON.parse(raw), n = normalize(d); return d.v === 2 ? n : stamp(fresh(), n, Date.now()); } } catch {
+  try {
+    raw = localStorage.getItem(KEY);
+    if (raw) {
+      const d = JSON.parse(raw), n = normalize(d);
+      if (d.v === 2) return n;
+      // Format lama belum punya waktu ubah. Tandai sekali saja lalu simpan. Bila sudah tersambung, isinya pernah
+      // terkirim, jadi beri waktu paling tua supaya tidak menimpa perubahan dari perangkat lain.
+      const up = stamp(fresh(), n, localStorage.getItem('servisku.sync') ? 1 : Date.now());
+      try { localStorage.setItem(KEY, JSON.stringify(up)); } catch { /* penyimpanan penuh */ }
+      return up;
+    }
+  } catch {
     // Data rusak: simpan salinannya supaya tidak hilang tertimpa.
     try { if (raw) localStorage.setItem(`${KEY}.rusak`, raw); } catch { /* penyimpanan tidak tersedia */ }
   }
