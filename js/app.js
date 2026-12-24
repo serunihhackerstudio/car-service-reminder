@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=9';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=9';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=9';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=10';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=10';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=10';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -8,6 +8,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(
 const nf = new Intl.NumberFormat('id-ID');
 const df = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const nf1 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const nf2 = new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const short = (v) => (v >= 1e6 ? `${nf1.format(v / 1e6)} jt` : `${Math.round(v / 1000)} rb`);
 const num = (n) => nf.format(n);
 const date = (iso) => df.format(new Date(`${iso}T00:00:00Z`));
 const uid = () => `u${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
@@ -263,15 +265,26 @@ const segText = (x) => `${date(x.date)}: ${nf1.format(x.kml)} km per liter, ${nu
 function fuelChart({ segs, avg }) {
   const xs = segs.slice(-12); if (xs.length < 2) return '';
   const v = xs.map((x) => x.kml), lo = Math.max(0, Math.floor(Math.min(avg, ...v) - 0.5)), hi = Math.ceil(Math.max(avg, ...v) + 0.5);
-  const x = (i) => ((i + 0.5) / xs.length) * 100, y = (k) => (1 - (k - lo) / (hi - lo)) * 100, n = xs.length - 1;
-  return `<div class="fch"><div class="fh"><p>km per liter, ${xs.length} pengisian terakhir</p><p class="key"><i aria-hidden="true"></i>rata-rata</p></div>
+  const x = (i) => ((i + 0.5) / xs.length) * 100, y = (k) => (1 - (k - lo) / (hi - lo)) * 100, n = xs.length - 1, pts = xs.map((s, i) => `${x(i)} ${y(s.kml)}`).join('L');
+  return `<section class="bx fch"><div class="fh"><h2>Km per liter</h2><p class="key small mute"><i aria-hidden="true"></i>rata-rata</p></div>
+    <p class="rd num" id="fuel-rd" aria-live="polite">${segText(xs[n])}</p>
     <div class="plot"><span class="yl num" style="top:0">${hi}</span><span class="yl num" style="top:100%">${lo}</span>
-      <div class="pa"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="gr" d="M0 0H100M0 50H100M0 100H100"/><path class="av" d="M0 ${y(avg)}H100"/></svg>
-      <svg class="ln" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${xs.map((s, i) => `${x(i)} ${y(s.kml)}`).join('L')}"/></svg>
+      <div class="pa"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="gr" d="M0 0H100M0 50H100M0 100H100"/></svg>
+      <svg class="ln" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fg" x1="0" y1="0" x2="0" y2="1"><stop offset="0"/><stop offset="1"/></linearGradient></defs><path class="ar" d="M${x(0)} 100L${pts}L${x(n)} 100Z"/><path d="M${pts}"/></svg>
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="av" d="M0 ${y(avg)}H100"/></svg>
       ${xs.map((s, i) => `<button class="pt" style="left:${x(i)}%;width:${100 / xs.length}%;--y:${y(s.kml)}%;--n:${i}" data-act="fuel-pt" data-id="${s.id}" aria-pressed="${i === n}" aria-label="${segText(s)}"><i></i></button>`).join('')}</div></div>
-    <div class="xl num" aria-hidden="true"><span>${date(xs[0].date)}</span><span>${date(xs[n].date)}</span></div>
-    <p class="rd num" id="fuel-rd" aria-live="polite">${segText(xs[n])}</p></div>`;
+    <div class="xl num mute" aria-hidden="true"><span>${date(xs[0].date)}</span><span>${date(xs[n].date)}</span></div></section>`;
 }
+/** Biaya bensin 6 bulan terakhir, tampil setelah ada dua bulan yang berisi biaya. */
+function fuelMonths() {
+  const [y, m] = today().split('-').map(Number), ms = Array.from({ length: 6 }, (_, i) => new Date(Date.UTC(y, m - 6 + i, 1)).toISOString().slice(0, 7))
+    .map((d) => ({ d, sum: state.fuel.reduce((a, f) => a + (f.date.startsWith(d) ? f.cost || 0 : 0), 0) })), top = Math.max(...ms.map((x) => x.sum));
+  if (ms.filter((x) => x.sum).length < 2) return '';
+  return `<section class="bx"><h2>Biaya per bulan</h2><ul class="mb6 num">${ms.map((x, i) => `<li style="--h:${x.sum / top};--n:${i}" class="${i === 5 ? 'now' : ''}"><span class="v">${x.sum ? `<span class="sr">Rp${num(x.sum)}</span><span aria-hidden="true">${short(x.sum)}</span>` : ''}</span><i aria-hidden="true"></i><span class="mute">${monthName(x.d, { month: 'short' })}</span></li>`).join('')}</ul></section>`;
+}
+/** Jalur dari isi penuh pertama ke isi penuh berikutnya. */
+const trip = (start) => `<div class="trip ${start ? 'go' : ''}"><div class="rd-l" aria-hidden="true"><span class="nd ${start ? 'on' : ''}"><svg viewBox="0 0 24 24">${PUMP}</svg></span><span class="way"><svg viewBox="0 0 24 24">${PATHS.car}</svg></span><span class="nd"><svg viewBox="0 0 24 24">${PUMP}</svg></span></div>
+  <div class="tl num"><p><b>Isi penuh pertama</b><span>${start ? `Sudah, di ${num(start.km)} km` : 'Catat odometer dan liter'}</span></p><p><b>Isi penuh berikutnya</b><span>Km per liter muncul</span></p></div></div>`;
 function pickFuel(id) {
   const x = fuelLog(state.fuel).segs.find((q) => q.id === id), rd = $('#fuel-rd'); if (!x || rd.textContent === segText(x)) return;
   document.querySelectorAll('.pt').forEach((b) => b.setAttribute('aria-pressed', b.dataset.id === id));
@@ -281,20 +294,28 @@ const FUEL_STATE = { awal: ['Titik awal hitungan', 'Km per liter muncul setelah 
 function fuelPage() {
   const F = fuelLog(state.fuel), { log, segs, avg, perKm } = F, tr = fuelTrend(F), rows = [...log].reverse();
   const head = '<div class="head"><h1>Konsumsi BBM</h1><button class="btn pri" data-act="fuel">Catat isi bensin</button></div>' + where();
-  if (!rows.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${PUMP}</svg></span><h2>Berapa km per liter mobil Anda?</h2>
-    <ol class="how"><li><b>Isi bensin sampai penuh</b>, lalu catat odometer dan liternya di sini.</li><li><b>Pakai mobil seperti biasa.</b></li><li><b>Isi penuh lagi dan catat.</b> Km per liter langsung dihitung.</li></ol><button class="btn pri" data-act="fuel">Catat isi bensin pertama</button></div>`;
-  const month = today().slice(0, 7), paid = state.fuel.filter((f) => f.date.startsWith(month) && f.cost != null), last = segs.at(-1);
-  const stats = [['Biaya per km', perKm == null ? '–' : `Rp${num(Math.round(perKm))}`], [`Biaya ${monthName(month, { month: 'long' })}`, paid.length ? `Rp${num(paid.reduce((a, f) => a + f.cost, 0))}` : '–'], ['Jarak terhitung', segs.length ? `${num(segs.reduce((a, x) => a + x.km, 0))} km` : '–']];
+  if (!rows.length) return `${head}<div class="panel pump"><div><h2 class="big">Berapa km per liter mobil Anda?</h2><p class="when">Isi bensin sampai penuh dua kali, catat setiap kalinya, lalu aplikasi menghitung sisanya.</p></div>${trip(null)}<button class="btn lit" data-act="fuel">Catat isi bensin pertama</button></div>`;
+  const month = today().slice(0, 7), paid = state.fuel.filter((f) => f.date.startsWith(month) && f.cost != null), last = segs.at(-1), end = rows[0].f, best = Math.max(...segs.map((x) => x.kml));
+  const open = [...log].reverse().find((x) => x.f.full)?.f;
+  const stats = [perKm != null && [PATHS.odo, 'Biaya per km', perKm, 'rp', 'Rp'], paid.length && [PATHS.cal, `Biaya ${monthName(month, { month: 'long' })}`, paid.reduce((a, f) => a + f.cost, 0), 'rp', 'Rp'],
+    [PUMP, 'Total diisi', state.fuel.reduce((a, f) => a + f.liters, 0), 'lit', '', ' liter'], segs.length && [PATHS.car, 'Jarak terhitung', segs.reduce((a, x) => a + x.km, 0), 'rp', '', ' km']].filter(Boolean);
+  const lcd = (label, v, f, unit) => `<div><dt>${label}</dt><dd>${v == null ? '–' : `<span data-count="${v}" data-f="${f}">${COUNT[f](v)}</span>`}<small>${unit}</small></dd></div>`;
   const entry = ({ f, seg, state: st }, n) => {
     const [d, m] = date(f.date).split(' '), per = f.cost != null ? `Rp${num(Math.round(f.cost / f.liters))} per liter` : '', [title, hint] = seg ? [`${nf1.format(seg.kml)} km per liter`, `Menempuh ${num(seg.km)} km${seg.liters !== f.liters ? ` dengan ${num(Math.round(seg.liters * 100) / 100)} liter` : ''}`] : FUEL_STATE[st];
     return `<li class="visit ${seg ? '' : 'dim'}" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div>
       <article><div class="hd"><div><h3 class="num">${title}</h3><p class="mute small num"><span class="sr">${date(f.date)}. </span>${num(f.km)} km${f.kind ? `, ${esc(f.kind)}` : ''}</p></div>${f.cost != null ? `<p class="cost num">Rp${num(f.cost)}</p>` : ''}</div>
-      <p class="fl-l num"><b>${num(f.liters)} liter</b>${per ? `<span class="mute">${per}</span>` : ''}</p>
+      ${seg ? `<div class="eff" aria-hidden="true"><i style="width:${(seg.kml / best) * 100}%"></i></div>` : ''}
+      <p class="fl-l num"><b>${num(f.liters)} liter</b>${per ? `<span class="mute">${per}</span>` : ''}${segs.length > 2 && seg?.kml === best ? '<span class="best">Paling hemat</span>' : ''}</p>
       <div class="ft"><span class="mute small num">${hint}</span><button class="link" data-act="edit-fuel" data-id="${f.id}" aria-label="Ubah pengisian ${date(f.date)}">Ubah</button></div></article></li>`;
   };
   const years = [...new Set(rows.map((x) => x.f.date.slice(0, 4)))];
-  return `${head}<div class="panel sum fuel"><div><p class="lab">Rata-rata</p>${avg == null ? `<p class="big">Belum ada hasil</p><p class="when">${log.some((x) => x.f.full) ? 'Isi penuh sekali lagi, lalu catat. Km per liter akan muncul di sini.' : 'Catat satu pengisian penuh sebagai titik awal hitungan.'}</p>` : `<p class="big num"><span data-count="${avg}" data-dec>${nf1.format(avg)}</span> <small>km per liter</small></p><p class="when num">Terakhir ${nf1.format(last.kml)}${tr ? `, ${tr.text}` : ' dari satu pengisian'}</p>`}</div>
-    <dl class="num">${stats.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>${fuelChart(F)}</div>
+  const tone = !tr || Math.abs(tr.pc) < 3 ? '' : tr.pc > 0 ? 'up' : 'dn', charts = fuelChart(F) + fuelMonths();
+  return `${head}<div class="panel pump">${avg == null ? `<div><p class="lab">Km per liter</p><p class="big">${open ? 'Satu kali isi penuh lagi' : 'Belum ada isi penuh'}</p>${trip(open)}</div>`
+    : `<div><p class="lab">Rata-rata</p><p class="big num"><span data-count="${avg}" data-f="km">${nf1.format(avg)}</span> <small>km per liter</small></p>
+      <p class="tr-p num ${tone}">${tone ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${tone === 'up' ? 'M5 16l5-5 3 3 6-7M14 7h5v5' : 'M5 8l5 5 3-3 6 7M14 17h5v-5'}"/></svg>` : ''}Terakhir ${nf1.format(last.kml)}${tr ? `, ${tr.text}` : ' dari satu pengisian'}</p></div>`}
+    <div class="lcd num"><p class="lab">Pengisian terakhir, ${date(end.date)}</p><dl>${lcd('Total', end.cost, 'rp', 'rupiah')}${lcd('Jumlah', end.liters, 'lit', 'liter')}${lcd('Harga per liter', end.cost == null ? null : end.cost / end.liters, 'rp', 'rupiah')}</dl></div></div>
+  ${rows.length < 2 ? '' : `<ul class="tiles num">${stats.map(([ic, a, v, f, pre, post = ''], i) => `<li style="--n:${i}">${badge(ic)}<span><span class="mute small">${a}</span><b>${pre}<span data-count="${v}" data-f="${f}">${f === 'lit' ? num(Math.round(v * 100) / 100) : COUNT[f](v)}</span>${post}</b></span></li>`).join('')}</ul>`}
+  ${charts ? `<div class="bxs">${charts}</div>` : ''}
   ${tr?.warn ? `<div class="clear tipb">${badge(PATHS.warn, 'red')}<div><h3>Lebih boros dari biasanya</h3><p class="mute">Kalau rute dan kemacetannya sama, periksa tekanan ban, filter udara, busi, dan oli mesin.</p></div></div>` : ''}
   ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${rows.map((x, i) => (x.f.date.startsWith(y) ? entry(x, i) : '')).join('')}</ol></section>`).join('')}`;
 }
@@ -320,6 +341,7 @@ function fuelDialog(rec) {
     if (state.car.odo == null || f.km > state.car.odo) state.car.odo = f.km;
     const seg = fuelLog(state.fuel).segs.find((x) => x.id === id);
     dlg.close(); save(seg ? `Tersimpan: ${nf1.format(seg.kml)} km per liter.` : 'Pengisian bensin tersimpan.');
+    if (page === 'bbm' && !rec) { scrollTo(0, 0); render(true); }
   }, { lead: badge(PUMP), sub: prev && !rec ? `Terakhir ${date(prev.date)}, ${num(prev.km)} km` : rec ? date(rec.date) : 'Lihat angkanya di struk' });
   dlg.fuelId = id; preview(); markDate();
 }
@@ -433,12 +455,13 @@ function animateHome(enter) {
   if (enter) countAll();
 }
 const countAll = () => document.querySelectorAll('[data-count]').forEach((e) => countUp(e, Number(e.dataset.count)));
+const COUNT = { km: (v) => nf1.format(v), lit: (v) => nf2.format(v), rp: (v) => num(Math.round(v)) };
 function countUp(e, to, t0 = performance.now(), ms = 1100) {
   if (!to) return;
   const step = (t) => {
     const k = Math.min(1, Math.max(0, (t - t0) / ms));
     const v = to * (1 - (1 - k) ** 3);
-    e.textContent = 'dec' in e.dataset ? nf1.format(v) : Math.round(v);
+    e.textContent = (COUNT[e.dataset.f] || Math.round)(v);
     if (k < 1 && e.isConnected) requestAnimationFrame(step);
   };
   e.textContent = 0; requestAnimationFrame(step);
