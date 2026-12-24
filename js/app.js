@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=15';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=15';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=15';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=16';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=16';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=16';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -940,7 +940,7 @@ const ACT = {
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b.dataset); });
 document.addEventListener('input', (e) => {
-  if (e.target.id === 'q') { query = e.target.value; $('#rows').innerHTML = scheduleRows(route().f); }
+  if (e.target.id === 'q') { $('#main').classList.remove('enter'); query = e.target.value; $('#rows').innerHTML = scheduleRows(route().f); }
   if (e.target.id === 'pq') { const q = e.target.value.trim().toLowerCase(); dlg.querySelectorAll('.pick li').forEach((li) => { li.hidden = !li.textContent.toLowerCase().includes(q); }); }
   if (e.target.name === 'items') countPicked();
   if (e.target.name === 'date') markDate();

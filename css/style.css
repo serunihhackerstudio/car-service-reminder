@@ -136,7 +136,8 @@ section{margin-top:36px}
 .chips a{white-space:nowrap;border:1px solid var(--field);border-radius:12px;padding:9px 13px;font-size:15px;font-weight:500;text-decoration:none;color:var(--ink);background:var(--card);transition:background .25s,color .25s,transform .2s}
 .chips a:active{transform:scale(.95)}
 .chips a[aria-current]{background:var(--blue);border-color:var(--blue);color:#fff}
-#rows{view-transition-name:rows}
+/* Hanya bernama saat menyaring: bila ikut transisi antarmenu, animasi isinya terulang dan daftar berkedip */
+[data-go=saring] #rows{view-transition-name:rows}
 input:not([type=checkbox]){width:100%;min-height:48px;border:1px solid var(--field);border-radius:12px;background:var(--card);padding:9px 13px;transition:border-color .2s,box-shadow .2s}
 input:not([type=checkbox]):focus{outline:none;border-color:var(--link);box-shadow:0 0 0 3px color-mix(in srgb,var(--link) 28%,transparent)}
 input[type=checkbox]{width:22px;height:22px;accent-color:var(--blue);flex:none;margin:0}
@@ -483,8 +484,8 @@ form:has(.ed:not([open])) .save,form:has(.ed[open]) .log{display:none}
 .enter .stk i{animation:drop .5s calc(.25s + var(--n)*45ms + var(--k)*50ms) var(--ease) backwards}
 @keyframes drop{from{opacity:0;transform:translateY(-46px)}}
 .enter .mb i{animation:growX .8s calc(.3s + var(--n)*60ms) var(--ease) backwards}
-.enter .item,.enter .visit,.enter .fl,.enter .card,.enter .un{animation:rise .5s calc(.1s + var(--n)*45ms) var(--ease) backwards}
-.enter .ring .v{animation:fill .9s calc(.3s + var(--n,0)*45ms) var(--ease) backwards}
+.enter .visit,.enter .fl,.enter .card,.enter .un{animation:rise .5s calc(.1s + var(--n)*45ms) var(--ease) backwards}
+.enter .ring .v{animation:fill .9s calc(.3s + min(var(--n,0),8)*45ms) var(--ease) backwards}
 .enter .visit::before{animation:growY .6s calc(.35s + var(--n)*90ms) var(--ease) backwards}
 .fl[open] .tr i{animation:growX .7s .15s var(--ease) backwards}
 @keyframes growY{from{transform:scaleY(0)}}@keyframes growX{from{transform:scaleX(0)}}
