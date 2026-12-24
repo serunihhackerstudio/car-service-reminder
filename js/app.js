@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=11';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=11';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=11';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=12';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=12';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=12';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -233,7 +233,7 @@ function schedule(f) {
 const ago = (d) => (d <= 0 ? 'Hari ini' : d === 1 ? 'Kemarin' : `${span(d)} lalu`);
 function historyPage() {
   const hs = [...state.history].sort((a, b) => b.date.localeCompare(a.date) || (b.km ?? 0) - (a.km ?? 0));
-  const head = '<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>' + where();
+  const head = '<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>' + where() + trendLink();
   if (!hs.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${WRENCH}</svg></span><h2>Belum ada catatan</h2><p>Setiap servis yang Anda catat akan muncul di sini, dan jadwal berikutnya dihitung ulang otomatis.</p><button class="btn" data-act="log">Catat servis pertama</button></div>`;
   const name = (h, id) => state.items.find((i) => i.id === id)?.name || h.names[id] || 'Perawatan terhapus';
   const [last] = hs, { odo } = state.car, year = today().slice(0, 4);
@@ -380,16 +380,27 @@ function pickTire(i) {
   const x = $('.exp'); x.innerHTML = tireExp();
   if (!calm()) x.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE });
 }
-/* Cek pagi: centang berlaku untuk hari ini saja dan hanya disimpan di perangkat ini. */
+/* Cek pagi: satu catatan per tanggal di state.checks, ikut tersinkron. Daftar yang dilewati hanya di perangkat ini. */
 const PKEY = 'servisku.pagi', SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6L7 7M17 17l1.4 1.4M18.4 5.6L17 7M7 17l-1.4 1.4"/>';
 const P_ICON = { setir: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M3.8 10.5L10 11.5M20.2 10.5L14 11.5M12 14v6.5"/>', wiper: '<path d="M3 17a11.5 11.5 0 0 1 18 0M12 19L7 9.5M12 19h.1"/>',
   lampu: '<path d="M11 6c-5 0-7 3-7 6s2 6 7 6c1.5-3.5 1.5-8.5 0-12zM15.5 8l5-1M16 12h5M15.5 16l5 1"/>', asap: '<path d="M3 17h7M3 13h7v4M13.5 15.5c2 0 2-2 4-2s2-2 3.5-2M13 11.5c1.5 0 1.5-2 3.5-2s2-2 3.5-2"/>' };
-function morning() {
-  let m = {}; try { m = JSON.parse(localStorage.getItem(PKEY)) || {}; } catch { /* data rusak */ }
-  const skip = Array.isArray(m.skip) ? m.skip : [], v = m.d === today() && m.v && typeof m.v === 'object' ? m.v : {}, list = MORNING.filter((x) => !(x.opt && skip.includes(x.id)));
-  return { d: today(), v, skip, list, bad: list.filter((x) => v[x.id] === 'no'), n: list.filter((x) => v[x.id]).length };
+const pagi = () => { try { return JSON.parse(localStorage.getItem(PKEY)) || {}; } catch { return {}; } };
+const keepPagi = (m) => { try { localStorage.setItem(PKEY, JSON.stringify(m)); } catch { /* penyimpanan penuh atau diblokir */ } };
+/** Centang versi sebelumnya hanya ada di perangkat ini. Pindahkan sekali ke riwayat. */
+function moveMorning() {
+  const m = pagi(); if (!m.d) return;
+  if (isDate(m.d) && m.v && !state.checks.some((c) => c.date === m.d)) { state.checks.push({ id: `cek-${m.d}`, date: m.d, v: m.v, n: MORNING.length - (m.skip?.length || 0) }); state = stamp(saved, state, Date.now()); write(); }
+  keepPagi({ skip: m.skip });
 }
-const keepMorning = ({ d, v, skip }) => { try { localStorage.setItem(PKEY, JSON.stringify({ d, v, skip })); } catch { toast('Gagal menyimpan: penyimpanan browser penuh atau diblokir.'); } };
+function morning() {
+  const s = pagi().skip, skip = Array.isArray(s) ? s : [], d = today(), v = { ...state.checks.find((c) => c.date === d)?.v }, list = MORNING.filter((x) => !(x.opt && skip.includes(x.id)));
+  return { d, v, skip, list, bad: list.filter((x) => v[x.id] === 'no'), n: list.filter((x) => v[x.id]).length };
+}
+function keepMorning({ d, v, skip, list }) {
+  keepPagi({ skip });
+  state.checks = [...state.checks.filter((c) => c.date !== d), ...(Object.keys(v).length ? [{ id: `cek-${d}`, date: d, v, n: list.length }] : [])];
+  state = stamp(saved, state, Date.now()); sync.wait = true; write(); syncSoon();
+}
 function morningText({ n, list, bad }) {
   const left = list.length - n, names = bad.map((x) => x.name.toLowerCase()).join(', ');
   if (!n) return ['Cek mobil sebelum berangkat', `${list.length} hal, mulai saat mesin masih dingin`];
@@ -419,8 +430,9 @@ function morningPage() {
   const m = morning(), part = (title, on) => `<section class="pg"><h2>${title}</h2><ol class="pcs">${MORNING.map((x, i) => (!!x.on === on ? morningCard(x, m, i) : '')).join('')}</ol></section>`;
   return `<div class="panel dawn ${m.n === m.list.length ? 'full' : ''}" id="dawn" style="--p:${m.n / m.list.length}"><div id="dawn-say" aria-live="polite">${morningSay(m)}</div>
     <svg class="sky" viewBox="0 0 300 130" aria-hidden="true"><defs><clipPath id="hz"><path d="M0 0H300V104H0z"/></clipPath></defs><g clip-path="url(#hz)"><g class="sun"><path class="rays" d="${Array.from({ length: 12 }, (_, i) => { const a = (i * Math.PI) / 6, p = (q) => `${(150 + q * Math.cos(a)).toFixed(1)} ${(54 + q * Math.sin(a)).toFixed(1)}`; return `M${p(38)}L${p(47)}`; }).join('')}"/><circle cx="150" cy="54" r="29"/></g></g><path class="hz" d="M8 104H292"/><path class="rf" d="M112 113H188M128 122H172"/></svg></div>
+  ${trendLink()}
   ${part('Sebelum mesin dinyalakan', false)}${part('Saat mesin menyala', true)}
-  <p class="small mute lead">Diringkas dari video Dokter Mobil Indonesia: <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v1}" target="_blank" rel="noopener">10 hal yang wajib dicek di pagi hari</a> dan <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v2}" target="_blank" rel="noopener">cek mesin di pagi hari</a>. Aplikasi ini tidak berafiliasi dengan mereka. Selalu utamakan buku manual mobil Anda. Centang dimulai lagi setiap hari dan hanya tersimpan di perangkat ini.</p>`;
+  <p class="small mute lead">Diringkas dari video Dokter Mobil Indonesia: <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v1}" target="_blank" rel="noopener">10 hal yang wajib dicek di pagi hari</a> dan <a href="https://www.youtube.com/watch?v=${MORNING_SRC.v2}" target="_blank" rel="noopener">cek mesin di pagi hari</a>. Aplikasi ini tidak berafiliasi dengan mereka. Selalu utamakan buku manual mobil Anda. Tanda dimulai lagi setiap hari, dan hasil tiap hari masuk ke tren dan riwayat.</p>`;
 }
 /** Perbarui kartu dan matahari di tempat, supaya rincian yang sedang terbuka tidak tertutup. */
 function markMorning(id, val) {
@@ -437,6 +449,59 @@ function markMorning(id, val) {
 function morningLink() {
   const [a, b] = morningText(morning());
   return `<a class="lastv" href="#panduan/pagi">${badge(SUN, 'sunb')}<span><b class="num">${a}</b><span class="mute num">${b}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`;
+}
+/* Tren dan riwayat cek pagi */
+let calMonth = null, calDay = null, allChecks = false;
+const partName = (id) => MORNING.find((x) => x.id === id)?.name || 'Komponen lain', TREND = '<path d="M4 17l5-5 4 3 7-8M15 7h5v5"/>', TICK = '<path d="M5 12.5l4.5 4.5L19 7.5"/>', BANG = '<path d="M12 5v9M12 18v.1"/>', HALF = '<path d="M6 12h12"/>';
+const checkKind = (c) => (!c ? '' : Object.values(c.v).includes('no') ? 'no' : Object.keys(c.v).length < c.n ? 'part' : 'ok');
+function checkText(c) {
+  const bad = Object.keys(c.v).filter((k) => c.v[k] === 'no'), n = Object.keys(c.v).length;
+  return { bad, n, title: bad.length ? `${bad.length} hal bermasalah` : n < c.n ? 'Aman, belum semua dicek' : 'Semua aman' };
+}
+const dayText = (d) => { const c = state.checks.find((x) => x.date === d); if (!c) return `<b>${date(d)}</b> Tidak ada pengecekan`; const t = checkText(c); return `<b>${date(d)}</b> ${t.title}, ${t.n} dari ${c.n} dicek${t.bad.length ? `: ${t.bad.map((k) => partName(k).toLowerCase()).join(', ')}` : ''}`; };
+function trendLink() {
+  if (!state.checks.length) return '';
+  const { streak, days, of } = checkStats(state.checks, today());
+  return `<a class="lastv" href="#panduan/tren">${badge(TREND)}<span><b>Tren dan riwayat cek</b><span class="mute num">${streak > 1 ? `${streak} hari berturut-turut` : `${days} hari dicek dalam ${of} hari`}</span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>`;
+}
+function trendCal() {
+  const t = today(), first = [...state.checks].map((c) => c.date).sort()[0] || t, m = calMonth, [y, mo] = m.split('-').map(Number), shift = (k) => new Date(Date.UTC(y, mo - 1 + k, 1)).toISOString().slice(0, 7);
+  const len = new Date(Date.UTC(y, mo, 0)).getUTCDate(), lead = (new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7, by = new Map(state.checks.map((c) => [c.date, c]));
+  const nav = (k, to, off, p, l) => `<button class="iconbtn" data-act="tren-bulan" data-k="${k}" data-m="${to}" ${off ? 'disabled' : ''} aria-label="${l}"><svg viewBox="0 0 24 24"><path d="${p}"/></svg></button>`;
+  const cells = Array.from({ length: len }, (_, i) => {
+    const d = `${m}-${String(i + 1).padStart(2, '0')}`, c = by.get(d), k = checkKind(c);
+    return `<button class="tk-${k || 'none'} ${d === t ? 'now' : ''}" style="--n:${i}" data-act="tren-hari" data-d="${d}" aria-pressed="${d === calDay}" ${d > t ? 'disabled' : ''} aria-label="${date(d)}: ${c ? checkText(c).title : 'tidak dicek'}"><span>${i + 1}</span>${k ? `<svg viewBox="0 0 24 24" aria-hidden="true">${k === 'ok' ? TICK : k === 'no' ? BANG : HALF}</svg>` : ''}</button>`;
+  }).join('');
+  return `<div class="fh"><h2>${monthName(m, { month: 'long', year: 'numeric' })}</h2><div class="tk-nav">${nav('mundur', shift(-1), m <= first.slice(0, 7), 'M15 5l-7 7 7 7', 'Bulan sebelumnya')}${nav('maju', shift(1), m >= t.slice(0, 7), 'M9 5l7 7-7 7', 'Bulan berikutnya')}</div></div>
+    <div class="tk-w small mute" aria-hidden="true">${['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'].map((x) => `<span>${x}</span>`).join('')}</div><div class="tk-g num">${'<i></i>'.repeat(lead)}${cells}</div>
+    <p class="tk-key small mute"><span><i class="tk-ok"></i>Semua aman</span><span><i class="tk-no"></i>Bermasalah</span><span><i class="tk-part"></i>Sebagian</span></p>`;
+}
+function trendPage() {
+  const back = '<a class="tk-back" href="#panduan/pagi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>Cek pagi</a>', T = checkStats(state.checks, today()), { log } = T;
+  if (!log.length) return `${back}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${TREND}</svg></span><h2>Belum ada pengecekan</h2><p>Setelah Anda melakukan cek pagi, hasil tiap hari terkumpul di sini.</p><a class="btn" href="#panduan/pagi">Mulai cek pagi</a></div>`;
+  if (!log.some((c) => c.date === calDay)) calDay = log.at(-1).date;
+  calMonth ||= today().slice(0, 7);
+  const found = log.reduce((a, c) => a + checkText(c).bad.length, 0), { delta } = T, tone = !delta ? '' : delta > 0 ? 'up' : 'dn';
+  const say = delta == null ? '' : delta ? `${Math.abs(delta)} hari lebih ${delta > 0 ? 'sering' : 'jarang'} dari 7 hari sebelumnya` : 'Sama seperti 7 hari sebelumnya';
+  const parts = Object.entries(T.parts).map(([k, xs]) => ({ k, xs, bad: xs.filter((x) => x.bad) })).sort((a, b) => b.xs.at(-1).bad - a.xs.at(-1).bad || b.bad.length - a.bad.length || MORNING.findIndex((x) => x.id === a.k) - MORNING.findIndex((x) => x.id === b.k));
+  const hit = parts.filter((x) => x.bad.length), safe = parts.filter((x) => !x.bad.length);
+  const partRow = ({ k, xs, bad }, i) => {
+    let since = null; for (const x of [...xs].reverse()) { if (!x.bad) break; since = x.date; }
+    return `<li style="--n:${i}"><div><b>${partName(k)}</b><span class="small num ${since ? 'tk-red' : 'mute'}">${since ? `Bermasalah sejak ${date(since)}` : `Sekarang aman, ${bad.length} kali bermasalah`}</span></div><span class="tk-s" aria-hidden="true">${xs.slice(-10).map((x) => `<i class="${x.bad ? 'tk-no' : 'tk-ok'}"></i>`).join('')}</span></li>`;
+  };
+  const rows = [...log].reverse(), shown = allChecks ? rows : rows.slice(0, 7), used = T.weeks.filter((w) => w.days).length > 1;
+  const row = (c, n) => {
+    const t = checkText(c), [d, m] = date(c.date).split(' '), k = checkKind(c);
+    return `<li class="visit" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div><article><div class="hd"><div><h3>${t.title}</h3><p class="mute small num"><span class="sr">${date(c.date)}. </span>${new Intl.DateTimeFormat('id-ID', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${c.date}T00:00:00Z`))}, ${t.n} dari ${c.n} dicek</p></div><span class="tk-b tk-${k}" aria-hidden="true"><svg viewBox="0 0 24 24">${k === 'ok' ? TICK : k === 'no' ? BANG : HALF}</svg></span></div>
+      ${t.bad.length ? `<ul class="tk-l">${t.bad.map((x) => `<li>${partName(x)}</li>`).join('')}</ul>` : ''}<div class="ft"><span></span><button class="link" data-act="tren-hapus" data-d="${c.date}" aria-label="Hapus cek ${date(c.date)}">Hapus</button></div></article></li>`;
+  };
+  return `${back}<div class="panel sum tk-top"><div><p class="lab">Dicek berturut-turut</p><p class="big num"><span data-count="${T.streak}">${T.streak}</span> hari</p><p class="when">${log.some((c) => c.date === today()) ? 'Hari ini sudah dicek' : 'Hari ini belum dicek'}</p>${say ? `<p class="tr-p num ${tone}">${say}</p>` : ''}</div>
+    <dl class="num"><div><dt>Hari dicek</dt><dd>${T.days} dari ${T.of}</dd></div><div><dt>Terpanjang</dt><dd>${T.best} hari</dd></div><div><dt>Masalah ditemukan</dt><dd>${found}</dd></div></dl></div>
+  <div class="bxs"><div class="tk-c"><section class="bx"><div id="tk-cal">${trendCal()}</div><p class="tk-rd num" id="tk-rd" aria-live="polite">${dayText(calDay)}</p></section></div>
+    <div class="tk-c"><section class="bx"><h2>Tren tiap komponen</h2>${hit.length ? `<p class="small mute">Hasil sampai 10 pengecekan terakhir, terbaru di kanan.</p><ul class="tk-p">${hit.map(partRow).join('')}</ul>` : ''}
+      ${safe.length ? `<div class="tk-f"><span class="tk-b tk-ok" aria-hidden="true"><svg viewBox="0 0 24 24">${TICK}</svg></span><p><b>${hit.length ? 'Lainnya selalu aman' : 'Belum pernah bermasalah'}</b><span class="small mute">${safe.map((x) => partName(x.k)).join(', ')}</span></p></div>` : ''}</section>
+    ${used ? `<section class="bx"><h2>Hari dicek per minggu</h2><ul class="mb6 tk-m num">${T.weeks.map((w, i) => `<li style="--h:${w.days / 7};--n:${i}" class="${i === 7 ? 'now' : ''}"><span class="v">${w.days || ''}</span><i aria-hidden="true"></i><span class="mute"><span class="sr">Minggu mulai </span>${date(w.start).split(' ').slice(0, 2).join(' ')}</span></li>`).join('')}</ul></section>` : ''}</div></div>
+  <section><h2>Riwayat pengecekan</h2><ol class="line">${shown.map(row).join('')}</ol>${rows.length > shown.length ? `<button class="btn more" data-act="tren-semua">Tampilkan semua ${rows.length} hari</button>` : ''}</section>`;
 }
 const GUIDES = { pagi: 'Cek pagi', ban: 'Kode ban', cairan: 'Cairan' };
 // Hubungan tips dengan foto dan item jadwal, supaya panduan bisa menampilkan kondisi mobil ini.
@@ -460,9 +525,9 @@ function fluidCard(t, n) {
     ${photos.length ? `<div class="photos">${photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div>` : ''}</div></details>`;
 }
 function guide(f) {
-  const keys = Object.keys(GUIDES);
-  return `<div class="head"><h1>Panduan</h1><div class="seg" style="--i:${keys.indexOf(f)}"><i class="ind" aria-hidden="true"></i>${keys.map((k) => `<a href="#panduan/${k}" ${k === f ? 'aria-current="true"' : ''}>${GUIDES[k]}</a>`).join('')}</div></div>
-  ${f === 'pagi' ? morningPage() : f === 'ban' ? `<div class="panel tyre" id="tyre">${tireBox()}</div><p class="mute lead">Kode ini tercetak di dinding samping ban. Ketuk tiap bagian untuk melihat artinya.</p>`
+  const keys = Object.keys(GUIDES), tab = f === 'tren' ? 'pagi' : f;
+  return `<div class="head"><h1>Panduan</h1><div class="seg" style="--i:${keys.indexOf(tab)}"><i class="ind" aria-hidden="true"></i>${keys.map((k) => `<a href="#panduan/${k}" ${k === tab ? 'aria-current="true"' : ''}>${GUIDES[k]}</a>`).join('')}</div></div>
+  ${f === 'pagi' ? morningPage() : f === 'tren' ? trendPage() : f === 'ban' ? `<div class="panel tyre" id="tyre">${tireBox()}</div><p class="mute lead">Kode ini tercetak di dinding samping ban. Ketuk tiap bagian untuk melihat artinya.</p>`
     : `<p class="mute lead">Banyak mobil rusak bukan karena umur, tapi karena cairan jarang diganti. Cairan punya umur pakai, jadi jangan menunggu habis atau rusak.</p>
   <div class="fls">${[TIPS.slice(0, 4), TIPS.slice(4)].map((col, c) => `<div>${col.map((t, i) => fluidCard(t, c * 4 + i)).join('')}</div>`).join('')}</div>
   <p class="small mute lead">Sumber: <a href="${TIPS_SOURCE}" target="_blank" rel="noopener">Komunitas Honda Brio Club Indonesia</a>. Selalu utamakan buku manual mobil Anda.</p>`}`;
@@ -471,7 +536,7 @@ function guide(f) {
 /* ---------- navigasi ---------- */
 const NAV = [['beranda', 'Beranda', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['jadwal', 'Jadwal', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
   ['bbm', 'BBM', PUMP], ['riwayat', 'Riwayat', '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'], ['panduan', 'Panduan', '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>']];
-const SUBS = { jadwal: FILTERS, panduan: GUIDES };
+const SUBS = { jadwal: FILTERS, panduan: { ...GUIDES, tren: '' } };
 function route() {
   const [a, b = ''] = location.hash.slice(1).split('/'), p = NAV.some((n) => n[0] === a) ? a : 'beranda', subs = SUBS[p] || {};
   return { p, f: Object.hasOwn(subs, b) || (p === 'jadwal' && isMonth(b)) ? b : Object.keys(subs)[0] || '' };
@@ -493,7 +558,7 @@ function render(enter = false) {
   main.innerHTML = PAGES[p]();
   main.classList.toggle('enter', enter);
   if (p === 'beranda') animateHome(enter);
-  if (p === 'bbm' && enter && !calm()) countAll();
+  if ((p === 'bbm' || (p === 'panduan' && filter === 'tren')) && enter && !calm()) countAll();
 }
 
 /** Jarum menyapu penuh saat masuk, seperti kontak mobil dinyalakan; sesudah itu hanya bergerak dari nilai lama. */
@@ -532,10 +597,12 @@ function navigate() {
   if (!moved && f === filter) return;
   document.documentElement.dataset.go = moved ? (pos(p) > pos(page) ? 'maju' : 'mundur') : 'saring';
   const chips = $('.chips')?.scrollLeft || 0, seg = moved ? null : $('.seg')?.style.getPropertyValue('--i');
+  const deep = f === 'tren' || filter === 'tren';
   page = p; filter = f;
   const swap = () => {
     if (moved) query = '';
     render(moved || p === 'panduan');
+    if (deep) { scrollTo(0, 0); calMonth = calDay = null; allChecks = false; }
     if (moved) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
     else if (seg != null && $('.seg')) {
       const i = $('.seg .ind'); $('.seg [aria-current]').focus({ preventScroll: true });
@@ -728,7 +795,7 @@ function setCfg(c) {
   try { if (c) localStorage.setItem(SYNC_KEY, JSON.stringify(c)); else localStorage.removeItem(SYNC_KEY); } catch { toast('Sambungan tidak bisa disimpan di browser ini.'); }
   showSync();
 }
-const holds = () => `${state.history.length} catatan servis dan ${state.fuel.length} pengisian BBM`;
+const holds = () => `${state.history.length} catatan servis, ${state.fuel.length} pengisian BBM, dan ${state.checks.length} hari cek pagi`;
 /** Baris status di halaman BBM dan Riwayat: apakah catatan di perangkat ini sudah sampai ke Sheet. */
 const where = () => `<button class="wh ${!sync.cfg ? '' : sync.error ? 'er' : sync.at && !sync.busy && !sync.wait ? 'ok' : ''}" data-act="sync"><svg viewBox="0 0 24 24" aria-hidden="true">${PATHS.cloud}</svg><span>${!sync.cfg ? 'Hanya tersimpan di perangkat ini. Sambungkan ke Google Sheet' : sync.error ? 'Belum terkirim ke Google Sheet. Lihat masalahnya' : sync.at && !sync.busy && !sync.wait ? 'Sudah sama dengan Google Sheet' : 'Mengirim ke Google Sheet'}</span></button>`;
 const syncText = () => (sync.busy ? 'Sedang menyinkronkan' : sync.error ? sync.error : sync.at ? `Sinkron terakhir pukul ${sync.at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'Belum disinkronkan');
@@ -824,8 +891,12 @@ const ACT = {
   fuel: () => fuelDialog(), 'edit-fuel': (d) => fuelDialog(state.fuel.find((f) => f.id === d.id)), 'fuel-pt': (d) => pickFuel(d.id),
   'del-fuel': async (d) => { if (await ask('Hapus pengisian ini?', 'Km per liter akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.fuel = others(d.id); dlg.close(); save('Pengisian dihapus.'); } },
   pagi: (d) => markMorning(d.id, d.v),
-  'pagi-reset': () => { keepMorning({ ...morning(), v: {} }); render(); },
-  'pagi-skip': (d) => { const m = morning(); m.skip = m.skip.includes(d.id) ? m.skip.filter((x) => x !== d.id) : [...m.skip, d.id]; delete m.v[d.id]; keepMorning(m); render(); },
+  'pagi-reset': async () => { if (await ask('Ulangi cek hari ini?', 'Semua tanda pada cek pagi hari ini dihapus. Hari lain tidak berubah.', 'Ulangi')) { keepMorning({ ...morning(), v: {} }); render(); } },
+  'tren-bulan': (d) => { calMonth = d.m; const c = $('#tk-cal'); c.innerHTML = trendCal(); ($(`[data-k="${d.k}"]:not([disabled])`, c) || $('[data-k]:not([disabled])', c))?.focus(); if (!calm()) $('.tk-g', c).animate([{ opacity: 0, transform: `translateX(${d.k === 'maju' ? 24 : -24}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: EASE }); },
+  'tren-hari': (d) => { calDay = d.d; $('#tk-rd').innerHTML = dayText(d.d); document.querySelectorAll('.tk-g button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.d === d.d)); },
+  'tren-semua': () => { allChecks = true; const y = scrollY; render(); scrollTo(0, y); },
+  'tren-hapus': async (d) => { if (await ask(`Hapus cek ${date(d.d)}?`, 'Tren akan dihitung ulang tanpa hari itu.', 'Hapus')) { state.checks = state.checks.filter((c) => c.date !== d.d); save('Catatan cek dihapus.'); } },
+  'pagi-skip': (d) => { const m = morning(); m.skip = m.skip.includes(d.id) ? m.skip.filter((x) => x !== d.id) : [...m.skip, d.id]; m.list = MORNING.filter((x) => !(x.opt && m.skip.includes(x.id))); delete m.v[d.id]; keepMorning(m); render(); },
   settings: settingsDialog,
   odo: () => open('Perbarui odometer', numField('Angka odometer sekarang', 'odo', state.car.odo, 'km', 'autofocus class="huge"'), SAVE, (fd) => {
     const v = getNum(fd, 'odo'); if (v == null) return fail('Isi angka odometer.');
@@ -869,6 +940,7 @@ let shown = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (today() !== shown) { shown = today(); render(); } syncSoon(0); });
 addEventListener('online', () => syncSoon(0));
 
+moveMorning();
 render(true);
 showSync();
 if (!acceptLink()) syncSoon(0);

@@ -121,18 +121,37 @@ export function normalize(raw) {
   const fuel = (Array.isArray(raw.fuel) ? raw.fuel : []).filter((f) => f && /^[\w-]+$/.test(f.id) && isDate(f.date) && numOrNull(f.km) != null && decimal(f.liters)).map((f) => ({
     id: String(f.id), date: f.date, km: numOrNull(f.km), liters: decimal(f.liters), cost: numOrNull(f.cost), kind: str(f.kind, 40), full: f.full !== false, gap: f.gap === true, u: numOrNull(f.u) || 0,
   }));
+  const checks = (Array.isArray(raw.checks) ? raw.checks : []).filter((c) => c && isDate(c.date) && c.id === `cek-${c.date}` && c.v && typeof c.v === 'object').map((c) => {
+    const v = Object.fromEntries(Object.entries(c.v).filter(([k, x]) => /^\w+$/.test(k) && (x === 'ok' || x === 'no')).sort(([a], [b]) => (a < b ? -1 : 1)));
+    return { id: c.id, date: c.date, v, n: Math.max(Object.keys(v).length, Math.min(numOrNull(c.n) || 0, 50)), u: numOrNull(c.u) || 0 };
+  }).filter((c) => Object.keys(c.v).length);
   return {
-    v: 2, items, history, fuel,
+    v: 2, items, history, fuel, checks,
     deleted: raw.deleted && typeof raw.deleted === 'object' ? Object.fromEntries(Object.entries(raw.deleted).filter(([k, t]) => /^[\w-]+$/.test(k) && numOrNull(t)).map(([k, t]) => [k, numOrNull(t)])) : {},
     car: { name: str(raw.car?.name, 60) || 'Mobil Saya', plate: str(raw.car?.plate, 15), odo: numOrNull(raw.car?.odo), u: numOrNull(raw.car?.u) || 0 },
     settings: { warnDays: numOrNull(raw.settings?.warnDays) ?? 30, warnKm: numOrNull(raw.settings?.warnKm) ?? 1000, u: numOrNull(raw.settings?.u) || 0 },
   };
 }
 
+/** Ringkasan cek pagi: runtun hari, keteraturan, hari per minggu (Senin sampai Minggu), dan catatan tiap komponen. */
+export function checkStats(checks, today) {
+  const log = checks.filter((c) => c.date <= today).sort((a, b) => a.date.localeCompare(b.date)), has = new Set(log.map((c) => c.date)), first = log[0]?.date;
+  const count = (to, n) => { let k = 0; for (let i = 0; i < n; i++) if (has.has(addDays(to, -i))) k++; return k; };
+  let streak = 0, best = 0, run = 0, prev = null;
+  for (let d = has.has(today) ? today : addDays(today, -1); has.has(d); d = addDays(d, -1)) streak++;
+  for (const { date } of log) { run = prev && addDays(prev, 1) === date ? run + 1 : 1; best = Math.max(best, run); prev = date; }
+  const age = first ? diffDays(today, first) + 1 : 0, monday = addDays(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7));
+  const weeks = Array.from({ length: 8 }, (_, i) => { const start = addDays(monday, (i - 7) * 7); return { start, days: count(addDays(start, 6), 7) }; });
+  const parts = {};
+  for (const c of log) for (const [k, x] of Object.entries(c.v)) (parts[k] ||= []).push({ date: c.date, bad: x === 'no' });
+  // Tujuh hari terakhir dibanding tujuh hari sebelumnya, hanya bila catatannya sudah sepanjang itu.
+  return { log, streak, best, days: count(today, 30), of: Math.min(age, 30), delta: age >= 14 ? count(today, 7) - count(addDays(today, -7), 7) : null, weeks, parts };
+}
+
 /* ---------- sinkronisasi ----------
    u = waktu perubahan terakhir (ms). deleted = { id: waktu hapus }. Data awal bernilai u = 0,
    sehingga perangkat baru tidak pernah menimpa data yang sudah pernah diubah. */
-const LISTS = ['items', 'history', 'fuel'], SINGLES = ['car', 'settings'];
+const LISTS = ['items', 'history', 'fuel', 'checks'], SINGLES = ['car', 'settings'];
 const bare = (x) => JSON.stringify({ ...x, u: 0 });
 
 /** Tandai apa saja yang berubah, ditambah, atau dihapus dibanding prev. */
@@ -168,7 +187,7 @@ export function merge(a, b) {
 }
 export function canonical(s) {
   const by = (x) => [...x].sort((p, q) => (p.id < q.id ? -1 : 1));
-  return JSON.stringify([by(s.items), by(s.history), by(s.fuel), s.car, s.settings, Object.entries(s.deleted).sort(([p], [q]) => (p < q ? -1 : 1))]);
+  return JSON.stringify([by(s.items), by(s.history), by(s.fuel), by(s.checks), s.car, s.settings, Object.entries(s.deleted).sort(([p], [q]) => (p < q ? -1 : 1))]);
 }
 
 /** Baris untuk tab yang mudah dibaca di Google Sheet. */

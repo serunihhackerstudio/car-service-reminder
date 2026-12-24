@@ -239,6 +239,28 @@ a.mon{color:#fff}a.mon:hover{background:#ffffff1a}a.mon[aria-current]{background
 .pfx p{margin:0 14px 14px;padding:10px 13px;border-radius:12px;background:color-mix(in srgb,var(--over-f) 12%,var(--card));color:var(--over);font-weight:500;animation:rise .35s var(--ease)}
 .pc.off{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px;box-shadow:none;background:var(--soft);color:var(--mute)}
 .sunb{background:color-mix(in srgb,#ffc93d 30%,var(--card));color:var(--soon)}
+/* Tren cek pagi */
+.tk-back{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 0;font-weight:600;text-decoration:none}
+.tk-top{margin-top:6px}
+.tk-nav{display:flex}.tk-nav [disabled]{opacity:.3;cursor:default}
+.tk-w,.tk-g{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;text-align:center}.tk-w{margin:10px 0 6px}
+.tk-g button{position:relative;display:grid;align-content:center;justify-items:center;gap:1px;min-width:0;height:48px;padding:0;border:0;border-radius:12px;background:var(--soft);font-size:14px;font-weight:600;line-height:1.1;transition:transform .25s var(--ease)}
+.tk-g button:active{transform:scale(.92)}.tk-g svg{width:16px;height:16px;stroke-width:3}.tk-g [disabled]{background:none;color:var(--mute);opacity:.55;cursor:default}
+.tk-g .tk-none{color:var(--mute)}.tk-g .now{box-shadow:inset 0 0 0 2px var(--link)}.tk-g [aria-pressed=true]{outline:3px solid var(--ink);outline-offset:-1px}
+.tk-g .tk-ok,.tk-b.tk-ok,.tk-key .tk-ok{background:color-mix(in srgb,var(--ok-f) 24%,var(--card));color:var(--ok)}
+.tk-g .tk-no,.tk-b.tk-no,.tk-key .tk-no{background:color-mix(in srgb,var(--over-f) 22%,var(--card));color:var(--over)}
+.tk-g .tk-part,.tk-b.tk-part,.tk-key .tk-part{background:color-mix(in srgb,var(--soon-f) 26%,var(--card));color:var(--soon)}
+.tk-key{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px}.tk-key span{display:flex;align-items:center;gap:7px}.tk-key i{width:14px;height:14px;border-radius:5px}
+.tk-rd{margin-top:12px;padding-top:12px;border-top:1px solid var(--line);min-height:62px}.tk-rd b{display:block;font-weight:600}
+.tk-c{display:grid;gap:14px;align-content:start;min-width:0}
+.mb6.tk-m{grid-template-columns:repeat(8,1fr);gap:6px;font-size:12px}.mb6.tk-m li{grid-template-rows:20px 110px auto}.tk-m li>.mute{line-height:1.2}
+.tk-p{list-style:none;margin-top:8px}.tk-p li{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line)}.tk-p li:first-child{border:0}
+.tk-p b,.tk-p .small{display:block}.tk-p b{font-weight:600}.tk-red{color:var(--over);font-weight:500}
+.tk-s{display:flex;align-items:end;gap:3px;height:24px;flex:none}.tk-s i{width:6px;border-radius:3px}.tk-s .tk-ok{height:10px;background:var(--ok-f)}.tk-s .tk-no{height:24px;background:var(--over-f)}
+.tk-f{display:flex;gap:13px;align-items:center;margin-top:14px}.tk-f b,.tk-f .small{display:block}.tk-f b{font-weight:600}
+.tk-top .tr-p{margin-top:10px}
+.tk-b{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:12px}
+.tk-l{list-style:none;display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}.tk-l li{padding:4px 11px;border-radius:9px;background:color-mix(in srgb,var(--over-f) 12%,var(--card));color:var(--over);font-weight:500}
 .tyre{padding:24px 18px 20px;display:grid;gap:22px}
 .tyre>svg{width:100%;max-width:360px;height:auto;margin:auto;stroke:none;overflow:hidden}
 .tyre text{font:700 31px var(--cond);letter-spacing:1px;text-anchor:middle;fill:#fff}
@@ -449,6 +471,7 @@ form:has(.ed:not([open])) .save,form:has(.ed[open]) .log{display:none}
 .enter .eff i{animation:growX .8s calc(.35s + var(--n)*45ms) var(--ease) backwards}
 .enter .mb6 i{animation:growY .7s calc(.4s + var(--n)*70ms) var(--ease) backwards}
 .enter .pc{animation:rise .5s calc(.15s + var(--n)*50ms) var(--ease) backwards}.enter .sun{animation:sun 1.3s .2s var(--ease) backwards}@keyframes sun{from{transform:translateY(90px)}}
+.enter .tk-g button{animation:tkpop .4s calc(.25s + var(--n)*14ms) var(--ease) backwards}@keyframes tkpop{from{opacity:0;transform:scale(.6)}}.enter .tk-s i{animation:growY .5s calc(.45s + var(--n,3)*40ms) var(--ease) backwards;transform-origin:bottom}
 .enter .stk i{animation:drop .5s calc(.25s + var(--n)*45ms + var(--k)*50ms) var(--ease) backwards}
 @keyframes drop{from{opacity:0;transform:translateY(-46px)}}
 .enter .mb i{animation:growX .8s calc(.3s + var(--n)*60ms) var(--ease) backwards}

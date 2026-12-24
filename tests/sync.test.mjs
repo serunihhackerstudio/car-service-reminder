@@ -63,3 +63,11 @@ test('BBM: gabung, hapus, dan tab di Sheet; skrip lama tetap jalan', async (t) =
   b.s = edit(b.s, 50, (s) => { s.fuel = s.fuel.filter((x) => x.id !== 'f1'); }); await b.sync(); await a.sync(); assert.deepEqual(a.s.fuel.map((x) => x.id), ['f2']);
   old = true; a.s = edit(a.s, 90, (s) => s.fuel.push(fill('f3', 1900))); assert.equal(await a.sync(), 1); await b.sync(); assert.equal(b.s.fuel.length, 2);
 });
+
+test('cek pagi: dua perangkat, hapus, lalu isi lagi di tanggal yang sama', () => {
+  const base = normalize({ items: [{ id: 's1', name: 'x' }], history: [] }), put = (s, date, v, t) => stamp(s, { ...s, checks: [...s.checks.filter((c) => c.date !== date), ...(v ? [{ id: `cek-${date}`, date, v, n: 10 }] : [])] }, t);
+  const a = put(base, '2026-12-23', { oli: 'ok' }, 10), b = put(put(base, '2026-12-24', { ban: 'no' }, 20), '2026-12-23', { oli: 'no' }, 30), m = merge(a, b);
+  assert.equal(canonical(m), canonical(merge(b, a))); assert.equal(m.checks.length, 2); assert.equal(m.checks.find((c) => c.date === '2026-12-23').v.oli, 'no');
+  const gone = put(m, '2026-12-24', null, 40); assert.equal(merge(m, gone).checks.length, 1);
+  const again = put(gone, '2026-12-24', { ban: 'ok' }, 40); assert.equal(merge(again, m).checks.length, 2); assert.equal(merge(gone, again).checks.find((c) => c.date === '2026-12-24').v.ban, 'ok');
+});

@@ -51,3 +51,18 @@ test('BBM: isi penuh ke isi penuh', async () => {
   const n = nz({ items: [{ id: 's1', name: 'x' }], history: [], fuel: [f('a', 10, 30.4567), f('b', 10, 0), f('c', null, 3), { id: 'd' }] });
   assert.deepEqual(n.fuel.map((x) => x.liters), [30.457]); assert.deepEqual(nz({ items: n.items, history: [] }).fuel, []);
 });
+
+test('tren cek pagi: runtun, keteraturan, dan catatan rusak', async () => {
+  const { checkStats, normalize: nz, addDays: plus } = await import('../js/logic.js');
+  const c = (date, v = { oli: 'ok' }) => ({ id: `cek-${date}`, date, v, n: 10, u: 1 }), T = '2026-12-24';
+  const e = checkStats([], T); assert.deepEqual([e.streak, e.best, e.days, e.of, e.delta], [0, 0, 0, 0, null]);
+  // Hari ini belum dicek tidak memutus runtun yang berakhir kemarin.
+  const a = checkStats([c('2026-12-23'), c('2026-12-22', { oli: 'no' }), c('2026-12-10'), c('2026-12-09'), c('2026-12-08')], T);
+  assert.deepEqual([a.streak, a.best, a.days, a.of, a.delta], [2, 3, 5, 17, 2]);
+  assert.deepEqual(a.parts.oli.map((x) => x.bad), [false, false, false, true, false]);
+  assert.equal(a.weeks.length, 8); assert.deepEqual([a.weeks[7].start, a.weeks[7].days], ['2026-12-21', 2]);
+  assert.equal(checkStats([c('2026-12-22')], T).streak, 0);
+  assert.equal(checkStats(Array.from({ length: 40 }, (_, i) => c(plus(T, -i))), T).days, 30);
+  const n = nz({ items: [{ id: 's1', name: 'x' }], history: [], checks: [c('2026-12-24', { oli: 'ok', rem: 'x' }), c('2026-12-23', {}), { id: 'lain', date: T, v: { oli: 'ok' } }, null] });
+  assert.deepEqual(n.checks.map((x) => x.v), [{ oli: 'ok' }]);
+});
