@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=8';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=8';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=8';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=9';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, stamp, canonical, sheetViews } from './logic.js?v=9';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=9';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -40,7 +40,7 @@ function write() {
   try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { toast('Gagal menyimpan: penyimpanan browser penuh atau diblokir.'); return false; }
 }
 function save(msg) {
-  state = stamp(saved, state, Date.now());
+  state = stamp(saved, state, Date.now()); sync.wait = true;
   if (write() && msg) toast(msg);
   // Di halaman jadwal, tunggu dialog tertutup lalu biarkan kartu meluncur ke kelompok barunya.
   if (page === 'jadwal' && document.startViewTransition && !calm()) setTimeout(() => { if (page === 'jadwal' && !dlg.open) { document.documentElement.dataset.go = 'saring'; transit(() => render(), true); } else render(); }, 520);
@@ -230,7 +230,7 @@ function schedule(f) {
 const ago = (d) => (d <= 0 ? 'Hari ini' : d === 1 ? 'Kemarin' : `${span(d)} lalu`);
 function historyPage() {
   const hs = [...state.history].sort((a, b) => b.date.localeCompare(a.date) || (b.km ?? 0) - (a.km ?? 0));
-  const head = '<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>';
+  const head = '<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>' + where();
   if (!hs.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${WRENCH}</svg></span><h2>Belum ada catatan</h2><p>Setiap servis yang Anda catat akan muncul di sini, dan jadwal berikutnya dihitung ulang otomatis.</p><button class="btn" data-act="log">Catat servis pertama</button></div>`;
   const name = (h, id) => state.items.find((i) => i.id === id)?.name || h.names[id] || 'Perawatan terhapus';
   const [last] = hs, { odo } = state.car, year = today().slice(0, 4);
@@ -280,7 +280,7 @@ function pickFuel(id) {
 const FUEL_STATE = { awal: ['Titik awal hitungan', 'Km per liter muncul setelah isi penuh berikutnya.'], sebagian: ['Isi sebagian', 'Liternya ikut dihitung pada isi penuh berikutnya.'], lepas: ['Isi sebagian', 'Belum bisa dihitung karena belum ada isi penuh sebelumnya.'] };
 function fuelPage() {
   const F = fuelLog(state.fuel), { log, segs, avg, perKm } = F, tr = fuelTrend(F), rows = [...log].reverse();
-  const head = '<div class="head"><h1>Konsumsi BBM</h1><button class="btn pri" data-act="fuel">Catat isi bensin</button></div>';
+  const head = '<div class="head"><h1>Konsumsi BBM</h1><button class="btn pri" data-act="fuel">Catat isi bensin</button></div>' + where();
   if (!rows.length) return `${head}<div class="empty blank"><span class="ring" aria-hidden="true"><svg viewBox="0 0 24 24">${PUMP}</svg></span><h2>Berapa km per liter mobil Anda?</h2>
     <ol class="how"><li><b>Isi bensin sampai penuh</b>, lalu catat odometer dan liternya di sini.</li><li><b>Pakai mobil seperti biasa.</b></li><li><b>Isi penuh lagi dan catat.</b> Km per liter langsung dihitung.</li></ol><button class="btn pri" data-act="fuel">Catat isi bensin pertama</button></div>`;
   const month = today().slice(0, 7), paid = state.fuel.filter((f) => f.date.startsWith(month) && f.cost != null), last = segs.at(-1);
@@ -646,11 +646,15 @@ function setCfg(c) {
   try { if (c) localStorage.setItem(SYNC_KEY, JSON.stringify(c)); else localStorage.removeItem(SYNC_KEY); } catch { toast('Sambungan tidak bisa disimpan di browser ini.'); }
   showSync();
 }
+const holds = () => `${state.history.length} catatan servis dan ${state.fuel.length} pengisian BBM`;
+/** Baris status di halaman BBM dan Riwayat: apakah catatan di perangkat ini sudah sampai ke Sheet. */
+const where = () => `<button class="wh ${!sync.cfg ? '' : sync.error ? 'er' : sync.at && !sync.busy && !sync.wait ? 'ok' : ''}" data-act="sync"><svg viewBox="0 0 24 24" aria-hidden="true">${PATHS.cloud}</svg><span>${!sync.cfg ? 'Hanya tersimpan di perangkat ini. Sambungkan ke Google Sheet' : sync.error ? 'Belum terkirim ke Google Sheet. Lihat masalahnya' : sync.at && !sync.busy && !sync.wait ? 'Sudah sama dengan Google Sheet' : 'Mengirim ke Google Sheet'}</span></button>`;
 const syncText = () => (sync.busy ? 'Sedang menyinkronkan' : sync.error ? sync.error : sync.at ? `Sinkron terakhir pukul ${sync.at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'Belum disinkronkan');
 function showSync() {
   const b = $('#sync'); b.hidden = !sync.cfg;
   b.dataset.s = sync.busy ? 'busy' : sync.error ? 'err' : sync.at ? 'ok' : '';
   b.setAttribute('aria-label', `Google Sheet: ${syncText()}`);
+  const w = $('.wh'); if (w) w.outerHTML = where();
   const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); $('#sync-up').hidden = sync.ver !== 1; }
 }
 function syncSoon(ms = 1200) { if (!sync.cfg) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, ms); }
@@ -665,7 +669,7 @@ async function runSync() {
   if (sync.busy) { sync.again = true; return false; }
   clearTimeout(sync.timer);
   const cfg = sync.cfg;
-  sync.busy = true; showSync();
+  sync.busy = true; sync.wait = false; showSync();
   try {
     const ver = await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today()));
     if (sync.cfg === cfg) { sync.error = ''; sync.at = new Date(); sync.ver = ver; }
@@ -679,7 +683,7 @@ async function copy(text, msg) {
 }
 function syncDialog() {
   if (sync.cfg) {
-    open('Google Sheet', `<p id="sync-state" class="left"></p>
+    open('Google Sheet', `<div><p id="sync-state" class="left"></p><p class="mute small num">Di perangkat ini: ${holds()}.</p></div>
       <p>Setiap perubahan otomatis dikirim ke Google Sheet Anda. Data dari perangkat lain diambil saat aplikasi dibuka.</p>
       <button type="button" class="btn pri" data-act="sync-now">Sinkronkan sekarang</button>
       <div><h3>Sambungkan perangkat lain</h3><p class="mute small">Salin tautan ini lalu buka di HP atau laptop Anda yang lain. Tautan berisi kode rahasia, jadi jangan bagikan ke orang lain.</p>
@@ -689,7 +693,8 @@ function syncDialog() {
       <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null, { lead: badge(PATHS.cloud) });
     return showSync();
   }
-  open('Sambungkan ke Google Sheet', `<p>Paling mudah dikerjakan lewat laptop.</p>
+  open('Sambungkan ke Google Sheet', `<p class="num">Di perangkat ini ada ${holds()} yang belum tersambung ke Google Sheet. Setelah disambungkan, semuanya digabung otomatis.</p>
+    <p>Sudah pernah menyambungkan perangkat lain? Langsung isi langkah 5 dengan URL dan kode yang sama. Kalau belum, paling mudah dikerjakan lewat laptop.</p>
     <ol class="steps">
       <li><b>Batasi akses Sheet.</b> Di Google Sheet, buka Bagikan lalu ubah akses umum menjadi Dibatasi. Jika tidak, siapa pun yang punya tautan Sheet bisa melihat biaya dan nomor polisi Anda.</li>
       <li><b>Buka Ekstensi &gt; Apps Script</b> di Sheet itu. Hapus isi editor, tempel skrip ini, lalu simpan.<br><button type="button" class="btn" data-act="copy-script">Salin skrip</button></li>
