@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=12';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=12';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=12';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=13';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=13';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=13';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -804,7 +804,7 @@ function showSync() {
   b.dataset.s = sync.busy ? 'busy' : sync.error ? 'err' : sync.at ? 'ok' : '';
   b.setAttribute('aria-label', `Google Sheet: ${syncText()}`);
   const w = $('.wh'); if (w) w.outerHTML = where();
-  const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); $('#sync-up').hidden = sync.ver !== 1; }
+  const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); $('#sync-up').hidden = !(sync.ver < 3); }
 }
 function syncSoon(ms = 1200) { if (!sync.cfg) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, ms); }
 function applyRemote(next) {
@@ -820,7 +820,7 @@ async function runSync() {
   const cfg = sync.cfg;
   sync.busy = true; sync.wait = false; showSync();
   try {
-    const ver = await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today()));
+    const ver = await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today(), MORNING));
     if (sync.cfg === cfg) { sync.error = ''; sync.at = new Date(); sync.ver = ver; }
   } catch (e) { if (sync.cfg === cfg) sync.error = e.message; }
   sync.busy = false; showSync();
@@ -837,7 +837,7 @@ function syncDialog() {
       <button type="button" class="btn pri" data-act="sync-now">Sinkronkan sekarang</button>
       <div><h3>Sambungkan perangkat lain</h3><p class="mute small">Salin tautan ini lalu buka di HP atau laptop Anda yang lain. Tautan berisi kode rahasia, jadi jangan bagikan ke orang lain.</p>
       <button type="button" class="btn" style="margin-top:10px" data-act="sync-link">Salin tautan sambungan</button></div>
-      <div id="sync-up" hidden><h3>Tampilkan BBM sebagai tab di Sheet</h3><p class="mute small">Catatan BBM sudah ikut tersinkron. Supaya juga tampil di tab "Servisku BBM", perbarui skripnya sekali: buka Ekstensi &gt; Apps Script, ganti seluruh isi editor dengan skrip ini, lalu simpan. Setelah itu buka Terapkan &gt; Kelola deployment, klik ikon pensil, pilih Versi baru, lalu Terapkan. URL dan kode rahasia tetap sama.</p>
+      <div id="sync-up" hidden><h3>Tampilkan cek pagi sebagai tab di Sheet</h3><p class="mute small">Hasil cek pagi sudah ikut tersinkron. Supaya juga tampil di tab "Servisku Cek Pagi", perbarui skripnya sekali: buka Ekstensi &gt; Apps Script, ganti seluruh isi editor dengan skrip ini, lalu simpan. Setelah itu buka Terapkan &gt; Kelola deployment, klik ikon pensil, pilih Versi baru, lalu Terapkan. URL dan kode rahasia tetap sama.</p>
       <button type="button" class="btn" style="margin-top:10px" data-act="copy-script">Salin skrip terbaru</button></div>
       <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null, { lead: badge(PATHS.cloud) });
     return showSync();

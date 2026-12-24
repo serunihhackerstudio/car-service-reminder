@@ -56,7 +56,7 @@ test('BBM: gabung, hapus, dan tab di Sheet; skrip lama tetap jalan', async (t) =
   t.mock.method(globalThis, 'fetch', async (_, o) => { const j = JSON.parse(g.post(o.body)); if (old) { delete j.versi; delete j.perlu; } return new Response(JSON.stringify(j)); });
   const dev = (s) => ({ s, sync() { return syncOnce(cfg, () => this.s, (n) => { this.s = n; }, (x) => sheetViews(x, '2026-12-24')); } });
   const a = dev(edit(fresh(), 10, (s) => s.fuel.push(fill('f1', 1000)))), b = dev(edit(fresh(), 20, (s) => s.fuel.push(fill('f2', 1420))));
-  assert.equal(await a.sync(), 2); await b.sync(); await a.sync();
+  assert.equal(await a.sync(), 3); await b.sync(); await a.sync();
   assert.equal(a.s.fuel.length, 2); assert.equal(canonical(a.s), canonical(b.s));
   assert.deepEqual([...g.tabs['Servisku BBM'].cells[1]].slice(1), [1420, 30, 300000, "'=x", 'Penuh', 14]);
   delete g.tabs['Servisku BBM']; await a.sync(); assert.equal(g.tabs['Servisku BBM'].cells.length, 3); // tab dibuat walau data sama
@@ -70,4 +70,20 @@ test('cek pagi: dua perangkat, hapus, lalu isi lagi di tanggal yang sama', () =>
   assert.equal(canonical(m), canonical(merge(b, a))); assert.equal(m.checks.length, 2); assert.equal(m.checks.find((c) => c.date === '2026-12-23').v.oli, 'no');
   const gone = put(m, '2026-12-24', null, 40); assert.equal(merge(m, gone).checks.length, 1);
   const again = put(gone, '2026-12-24', { ban: 'ok' }, 40); assert.equal(merge(again, m).checks.length, 2); assert.equal(merge(gone, again).checks.find((c) => c.date === '2026-12-24').v.ban, 'ok');
+});
+
+test('tab Servisku Cek Pagi: dibuat, diisi, dan aplikasi lama tidak mengosongkannya', async (t) => {
+  const { sheetViews } = await import('../js/logic.js');
+  const { MORNING } = await import('../js/data.js');
+  const g = fakeScript(), cfg = { url: 'x', kode: g.kode };
+  t.mock.method(globalThis, 'fetch', async (_, o) => new Response(g.post(o.body)));
+  let s = edit(fresh(), 10, (x) => x.checks.push({ id: 'cek-2026-12-23', date: '2026-12-23', v: { oli: 'ok', ban: 'no' }, n: 10 }, { id: 'cek-2026-12-24', date: '2026-12-24', v: { oli: 'ok' }, n: 1 }));
+  const go = (views) => syncOnce(cfg, () => s, (n) => { s = n; }, views), full = (x) => sheetViews(x, '2026-12-24', MORNING), cells = () => g.tabs['Servisku Cek Pagi'].cells.map((r) => [...r]);
+  await go(full);
+  assert.deepEqual(cells()[0].slice(0, 6), ['Tanggal', 'Hasil', 'Dicek', 'Dari', 'Bermasalah', 'Oli mesin']); assert.equal(cells()[0].length, 15);
+  assert.deepEqual(cells()[1].slice(1, 6), ['Semua aman', 1, 1, '', 'Aman']);
+  assert.deepEqual([...cells()[2].slice(1, 6), cells()[2][11]], ['Ada masalah', 2, 10, 'Ban', 'Aman', 'Bermasalah']);
+  s = edit(s, 50, (x) => { x.car.odo = 9; }); await go((x) => { const { cek, ...old } = full(x); return old; }); assert.equal(cells().length, 3);
+  delete g.tabs['Servisku Cek Pagi']; await go(full); assert.equal(cells().length, 3);
+  assert.deepEqual(g.tabs['1. JADWAL'].cells, [['asli']]);
 });

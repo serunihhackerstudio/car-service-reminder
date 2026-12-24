@@ -1,5 +1,5 @@
 // Komunikasi dengan Google Apps Script (apps-script/Servisku.gs).
-import { merge, normalize, canonical } from './logic.js?v=12';
+import { merge, normalize, canonical } from './logic.js?v=13';
 
 const URL_RE = /^https:\/\/script\.google\.com\/(?:a\/)?(?:macros\/)?(?:[\w.-]+\/)?(?:macros\/)?s\/[\w-]+\/exec$/;
 export const validUrl = (u) => URL_RE.test(u);
@@ -33,7 +33,7 @@ async function call(cfg, body) {
 
 /**
  * Ambil, gabung, lalu simpan bila ada yang baru. get() mengembalikan data lokal terkini;
- * apply() menerima hasil gabungan. Mengembalikan versi skrip di Sheet (1 = belum punya tab BBM). Bila perangkat lain menyimpan bersamaan, gabung ulang.
+ * apply() menerima hasil gabungan. Mengembalikan versi skrip di Sheet (1 = belum punya tab BBM, 2 = belum punya tab Cek Pagi). Bila perangkat lain menyimpan bersamaan, gabung ulang.
  */
 export async function syncOnce(cfg, get, apply, views) {
   let r = await call(cfg, { aksi: 'ambil' });

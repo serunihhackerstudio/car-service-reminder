@@ -1,6 +1,7 @@
 /**
  * Servisku: sinkronisasi aplikasi dengan Google Sheet ini.
- * Skrip hanya menulis ke tab "Servisku Riwayat", "Servisku Jadwal", "Servisku BBM", dan "_servisku" (tersembunyi).
+ * Skrip hanya menulis ke tab "Servisku Riwayat", "Servisku Jadwal", "Servisku BBM", "Servisku Cek Pagi",
+ * dan "_servisku" (tersembunyi).
  *
  * @OnlyCurrentDoc
  */
@@ -8,7 +9,8 @@ var TAB_DATA = '_servisku';
 var TAB_RIWAYAT = 'Servisku Riwayat';
 var TAB_JADWAL = 'Servisku Jadwal';
 var TAB_BBM = 'Servisku BBM';
-var VERSI = 2;
+var TAB_CEK = 'Servisku Cek Pagi';
+var VERSI = 3;
 var POTONG = 45000; // batas satu sel Google Sheet adalah 50.000 karakter
 
 /** Jalankan fungsi ini sekali. Kode rahasia muncul di "Log eksekusi" di bawah editor. */
@@ -45,14 +47,14 @@ function proses(req) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var kini = baca(ss);
-    if (req.aksi === 'ambil') return { ok: true, rev: kini.rev, data: kini.data, versi: VERSI, perlu: !ss.getSheetByName(TAB_BBM) };
+    if (req.aksi === 'ambil') return { ok: true, rev: kini.rev, data: kini.data, versi: VERSI, perlu: !ss.getSheetByName(TAB_BBM) || !ss.getSheetByName(TAB_CEK) };
     if (req.aksi !== 'simpan' || !req.data || !Array.isArray(req.data.items)) return { ok: false, error: 'permintaan' };
     // Perangkat lain sudah menyimpan lebih dulu: kembalikan data terbaru supaya digabung oleh aplikasi.
     if (req.rev !== kini.rev) return { ok: false, error: 'bentrok', rev: kini.rev, data: kini.data };
     var rev = kini.rev + 1;
     tulis(ss, rev, req.data);
     var peringatan = '';
-    try { tampilkan(ss, req.riwayat || [], req.jadwal || [], req.bbm); } catch (err) { peringatan = String(err); }
+    try { tampilkan(ss, req.riwayat || [], req.jadwal || [], req.bbm, req.cek); } catch (err) { peringatan = String(err); }
     SpreadsheetApp.flush();
     return { ok: true, rev: rev, versi: VERSI, peringatan: peringatan };
   } finally { lock.releaseLock(); }
@@ -75,7 +77,7 @@ function tulis(ss, rev, data) {
   sh.getRange(1, 1, sel.length, 1).setValues(sel);
 }
 
-function tampilkan(ss, riwayat, jadwal, bbm) {
+function tampilkan(ss, riwayat, jadwal, bbm, cek) {
   var zona = ss.getSpreadsheetTimeZone();
   function tgl(s) { return s ? Utilities.parseDate(s, zona, 'yyyy-MM-dd') : ''; }
   function teks(s) { s = String(s == null ? '' : s); return /^[=+\-@']/.test(s) ? "'" + s : s; } // cegah teks menjadi rumus
@@ -86,10 +88,14 @@ function tampilkan(ss, riwayat, jadwal, bbm) {
   isi(ss, TAB_JADWAL, ['Perawatan', 'Interval KM', 'Interval Hari', 'Servis Terakhir', 'KM Terakhir', 'Jatuh Tempo', 'Jatuh Tempo KM', 'Sisa Hari'],
     jadwal.map(function (r, i) { return [teks(r[0]), angka(r[1]), angka(r[2]), tgl(r[3]), angka(r[4]), tgl(r[5]), angka(r[6]), r[5] ? '=F' + (i + 2) + '-TODAY()' : '']; }),
     ['@', '#,##0', '#,##0', 'd mmm yyyy', '#,##0', 'd mmm yyyy', '#,##0', '0']);
-  // Aplikasi versi lama tidak mengirim bbm: biarkan tab apa adanya.
+  // Aplikasi versi lama tidak mengirim bbm atau cek: biarkan tab apa adanya.
   if (bbm) isi(ss, TAB_BBM, ['Tanggal', 'Kilometer', 'Liter', 'Total Bayar (Rp)', 'Jenis BBM', 'Pengisian', 'KM per Liter'],
     bbm.map(function (r) { return [tgl(r[0]), angka(r[1]), angka(r[2]), angka(r[3]), teks(r[4]), teks(r[5]), angka(r[6])]; }),
     ['d mmm yyyy', '#,##0', '0.00#', '#,##0', '@', '@', '0.00']);
+  // Nama komponen dikirim aplikasi, satu kolom per komponen.
+  if (cek) isi(ss, TAB_CEK, ['Tanggal', 'Hasil', 'Dicek', 'Dari', 'Bermasalah'].concat(cek.komponen.map(teks)),
+    cek.baris.map(function (r) { return [tgl(r[0]), teks(r[1]), angka(r[2]), angka(r[3]), teks(r[4])].concat(r[5].map(teks)); }),
+    ['d mmm yyyy', '@', '0', '0', '@'].concat(cek.komponen.map(function () { return '@'; })));
 }
 
 function isi(ss, nama, judul, baris, format) {

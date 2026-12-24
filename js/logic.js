@@ -191,11 +191,15 @@ export function canonical(s) {
 }
 
 /** Baris untuk tab yang mudah dibaca di Google Sheet. */
-export function sheetViews(state, today) {
+export function sheetViews(state, today, parts = []) {
   const names = new Map(state.items.map((i) => [i.id, i.name]));
   return {
     riwayat: [...state.history].sort((a, b) => b.date.localeCompare(a.date)).map((h) => [h.date, h.km, h.items.map((i) => names.get(i) || h.names[i] || 'Perawatan terhapus').join(', '), h.cost, h.place, h.note]),
     jadwal: evaluateAll({ ...state, items: state.items.filter((i) => i.active) }, today).map((r) => [r.item.name, r.item.km, r.item.days, r.last?.date ?? null, r.last?.km ?? null, r.dueDate, r.dueKm]),
     bbm: fuelLog(state.fuel).log.reverse().map(({ f, seg }) => [f.date, f.km, f.liters, f.cost, f.kind, f.full ? 'Penuh' : 'Sebagian', seg && Math.round(seg.kml * 100) / 100]),
+    cek: { komponen: parts.map((p) => p.name), baris: [...state.checks].sort((a, b) => b.date.localeCompare(a.date)).map((c) => {
+      const n = Object.keys(c.v).length, bad = parts.filter((p) => c.v[p.id] === 'no').map((p) => p.name);
+      return [c.date, bad.length ? 'Ada masalah' : n < c.n ? 'Aman, belum semua dicek' : 'Semua aman', n, c.n, bad.join(', '), parts.map((p) => ({ ok: 'Aman', no: 'Bermasalah' })[c.v[p.id]] || '')];
+    }) },
   };
 }
