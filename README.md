@@ -14,3 +14,9 @@ Settings > Pages > Source: *Deploy from a branch*, pilih branch dan folder `/ (r
 
     npm start   # http://localhost:8080
     npm test    # uji perhitungan (Node 20+)
+
+## Sinkronisasi Google Sheet
+
+Skrip `apps-script/Servisku.gs` dipasang di Google Sheet milik pengguna sebagai Aplikasi web; langkahnya ada di aplikasi (Pengaturan > Sambungkan ke Google Sheet). Alamat dan kode rahasia hanya disimpan di browser, jangan pernah dimasukkan ke repo.
+
+Saat mengubah file di `js/` atau `css/`, naikkan angka `?v=` di `index.html` dan di baris import, serta nama cache di `sw.js`.

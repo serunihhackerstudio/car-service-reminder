@@ -33,6 +33,7 @@ svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke
 /* Blur dipasang di ::before: backdrop-filter pada header akan mengurung nav yang position:fixed */
 .top::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--glass);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4)}
 .brand{display:flex;align-items:center;gap:10px;font:700 25px/1 var(--cond);color:var(--ink);text-decoration:none;padding:5px 0}
+#sync{margin-left:auto}
 .brand img{border-radius:9px}
 .iconbtn{display:grid;place-items:center;width:44px;height:44px;border:0;background:none;border-radius:12px;transition:background .2s,transform .2s var(--ease)}
 .iconbtn:hover{background:var(--soft)}.iconbtn:active{transform:scale(.9)}
@@ -175,6 +176,17 @@ label.ck:has(:checked){background:color-mix(in srgb,var(--blue) 12%,var(--card))
 #toast path{stroke-width:2.6;stroke-dasharray:1}
 #toast.show path{animation:draw .45s .15s ease-out backwards}
 
+/* Status sinkronisasi */
+[hidden]{display:none!important}
+#sync .ok,#sync .er,#sync .bz{opacity:0;transition:opacity .25s}
+#sync[data-s=ok] .ok,#sync[data-s=err] .er,#sync[data-s=busy] .bz{opacity:1}
+#sync[data-s=ok] .ok{stroke-dasharray:1;animation:draw .4s ease-out backwards}
+#sync[data-s=err]{color:var(--over)}#sync .bz path{stroke-width:2.4}
+#sync .bz{animation:blink 1s infinite alternate}
+@keyframes blink{from{opacity:.3}}
+.left.bad{color:var(--over)}
+.steps{margin:0;padding-left:22px;display:grid;gap:14px}.steps li::marker{font-weight:600;color:var(--link)}.steps .btn{margin-top:8px}
+
 /* Animasi masuk halaman */
 @keyframes rise{from{opacity:0;transform:translateY(16px)}}
 @keyframes fill{from{stroke-dasharray:0 100}}
@@ -202,6 +214,7 @@ label.ck:has(:checked){background:color-mix(in srgb,var(--blue) 12%,var(--card))
   body{padding-bottom:0}
   nav{position:relative;inset:auto;margin:0 12px 0 auto;padding:4px;background:var(--soft);box-shadow:none;border-radius:14px}
   .ind{inset:4px auto 4px 4px;width:calc((100% - 8px)/4);border-radius:10px}
+  #sync{margin-left:0}
   nav a{width:104px;flex:none;padding:8px 0;font-size:16px;border-radius:10px}nav a svg{display:none}
   h1{font-size:46px}
   .cluster{grid-template-columns:270px 1fr;gap:20px 40px;padding:32px 36px 24px;align-items:center;background:radial-gradient(60% 110% at 18% 30%,#1d4299 0,#10255c 50%,#0a1737 100%)}

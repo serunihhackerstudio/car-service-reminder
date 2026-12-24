@@ -91,16 +91,69 @@ export function normalize(raw) {
   if (!raw || typeof raw !== 'object' || !Array.isArray(raw.items) || !Array.isArray(raw.history)) throw new Error('Format file tidak dikenali');
   const items = raw.items.filter((i) => i && /^[\w-]+$/.test(i.id) && str(i.name)).map((i) => ({
     id: String(i.id), name: str(i.name, 120), km: numOrNull(i.km) || null, kmLabel: str(i.kmLabel, 80), days: numOrNull(i.days) || null,
-    note: str(i.note), baseDate: isDate(i.baseDate) ? i.baseDate : null, baseKm: numOrNull(i.baseKm), active: i.active !== false,
+    note: str(i.note), baseDate: isDate(i.baseDate) ? i.baseDate : null, baseKm: numOrNull(i.baseKm), active: i.active !== false, u: numOrNull(i.u) || 0,
   }));
   if (!items.length) throw new Error('File tidak berisi jadwal');
   const history = raw.history.filter((h) => h && /^[\w-]+$/.test(h.id) && isDate(h.date) && Array.isArray(h.items)).map((h) => ({
     id: String(h.id), date: h.date, km: numOrNull(h.km), cost: numOrNull(h.cost), place: str(h.place, 120), note: str(h.note), items: h.items.map(String),
     names: h.names && typeof h.names === 'object' ? Object.fromEntries(Object.entries(h.names).map(([k, v]) => [k, str(v, 120)])) : {},
+    u: numOrNull(h.u) || 0,
   }));
   return {
-    v: 1, items, history,
-    car: { name: str(raw.car?.name, 60) || 'Mobil Saya', plate: str(raw.car?.plate, 15), odo: numOrNull(raw.car?.odo) },
-    settings: { warnDays: numOrNull(raw.settings?.warnDays) ?? 30, warnKm: numOrNull(raw.settings?.warnKm) ?? 1000 },
+    v: 2, items, history,
+    deleted: raw.deleted && typeof raw.deleted === 'object' ? Object.fromEntries(Object.entries(raw.deleted).filter(([k, t]) => /^[\w-]+$/.test(k) && numOrNull(t)).map(([k, t]) => [k, numOrNull(t)])) : {},
+    car: { name: str(raw.car?.name, 60) || 'Mobil Saya', plate: str(raw.car?.plate, 15), odo: numOrNull(raw.car?.odo), u: numOrNull(raw.car?.u) || 0 },
+    settings: { warnDays: numOrNull(raw.settings?.warnDays) ?? 30, warnKm: numOrNull(raw.settings?.warnKm) ?? 1000, u: numOrNull(raw.settings?.u) || 0 },
+  };
+}
+
+/* ---------- sinkronisasi ----------
+   u = waktu perubahan terakhir (ms). deleted = { id: waktu hapus }. Data awal bernilai u = 0,
+   sehingga perangkat baru tidak pernah menimpa data yang sudah pernah diubah. */
+const LISTS = ['items', 'history'], SINGLES = ['car', 'settings'];
+const bare = (x) => JSON.stringify({ ...x, u: 0 });
+
+/** Tandai apa saja yang berubah, ditambah, atau dihapus dibanding prev. */
+export function stamp(prev, raw, now) {
+  const next = normalize(raw), deleted = { ...prev.deleted };
+  for (const k of LISTS) {
+    const old = new Map(prev[k].map((x) => [x.id, x]));
+    for (const x of next[k]) {
+      const p = old.get(x.id);
+      x.u = p && bare(p) === bare(x) ? p.u : Math.max(now, (p?.u || 0) + 1, (deleted[x.id] || 0) + 1);
+      delete deleted[x.id]; old.delete(x.id);
+    }
+    for (const p of old.values()) deleted[p.id] = Math.max(now, p.u + 1);
+  }
+  for (const k of SINGLES) next[k].u = bare(prev[k]) === bare(next[k]) ? prev[k].u : Math.max(now, prev[k].u + 1);
+  next.deleted = deleted;
+  return next;
+}
+
+const newer = (a, b) => (a.u !== b.u ? (a.u > b.u ? a : b) : JSON.stringify(a) >= JSON.stringify(b) ? a : b);
+/** Gabungkan dua salinan per catatan: perubahan terbaru menang. Hasilnya sama apa pun urutannya. */
+export function merge(a, b) {
+  const deleted = { ...a.deleted };
+  for (const [id, t] of Object.entries(b.deleted)) deleted[id] = Math.max(t, deleted[id] || 0);
+  const out = { v: 2, deleted };
+  for (const k of LISTS) {
+    const m = new Map(a[k].map((x) => [x.id, x]));
+    for (const x of b[k]) m.set(x.id, m.has(x.id) ? newer(m.get(x.id), x) : x);
+    out[k] = [...m.values()].filter((x) => { if ((deleted[x.id] || 0) >= x.u && deleted[x.id]) return false; delete deleted[x.id]; return true; });
+  }
+  for (const k of SINGLES) out[k] = newer(a[k], b[k]);
+  return normalize(out);
+}
+export function canonical(s) {
+  const by = (x) => [...x].sort((p, q) => (p.id < q.id ? -1 : 1));
+  return JSON.stringify([by(s.items), by(s.history), s.car, s.settings, Object.entries(s.deleted).sort(([p], [q]) => (p < q ? -1 : 1))]);
+}
+
+/** Baris untuk tab yang mudah dibaca di Google Sheet. */
+export function sheetViews(state, today) {
+  const names = new Map(state.items.map((i) => [i.id, i.name]));
+  return {
+    riwayat: [...state.history].sort((a, b) => b.date.localeCompare(a.date)).map((h) => [h.date, h.km, h.items.map((i) => names.get(i) || h.names[i] || 'Perawatan terhapus').join(', '), h.cost, h.place, h.note]),
+    jadwal: evaluateAll({ ...state, items: state.items.filter((i) => i.active) }, today).map((r) => [r.item.name, r.item.km, r.item.days, r.last?.date ?? null, r.last?.km ?? null, r.dueDate, r.dueKm]),
   };
 }

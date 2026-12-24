@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ITEMS } from '../js/data.js';
+import { normalize, stamp, merge, canonical } from '../js/logic.js';
+import { validUrl, makeLink, readLink, syncOnce } from '../js/sync.js';
+import { fakeScript } from './fake-apps-script.mjs';
+
+const fresh = () => normalize({ items: structuredClone(ITEMS), history: [] });
+const edit = (s, t, fn) => { const n = structuredClone(s); fn(n); return stamp(s, n, t); };
+const log = (id, date = '2026-12-20') => ({ id, date, km: 45000, cost: 450000, place: '=1+1', note: '', items: ['s20'], names: {} });
+
+test('stamp: perubahan, hapus, dan pemulihan', () => {
+  const a = edit(fresh(), 100, (s) => { s.history.push(log('h1')); s.car.odo = 5; });
+  assert.equal(a.history[0].u, 100); assert.equal(a.car.u, 100); assert.equal(a.settings.u, 0); assert.ok(a.items.every((i) => i.u === 0));
+  const b = edit(a, 50, (s) => { s.history = []; }); // jam mundur
+  assert.ok(b.deleted.h1 > 100);
+  const c = edit(b, 60, (s) => { s.history.push(log('h1')); });
+  assert.equal(merge(b, c).history.length, 1); assert.deepEqual(merge(c, b).deleted, {});
+});
+test('merge: dua perangkat, komutatif, hapus tidak muncul lagi', () => {
+  const base = edit(fresh(), 10, (s) => { s.history.push(log('h0')); });
+  const a = edit(base, 20, (s) => { s.history.push(log('h1')); s.items[0].days = 100; });
+  const b = edit(base, 30, (s) => { s.history = [log('h2')]; s.items[1].days = 200; s.car.name = 'Brio'; });
+  const m = merge(a, b);
+  assert.equal(canonical(m), canonical(merge(b, a))); assert.equal(canonical(merge(m, a)), canonical(m));
+  assert.deepEqual(m.history.map((h) => h.id).sort(), ['h1', 'h2']);
+  assert.deepEqual([m.items[0].days, m.items[1].days, m.car.name], [100, 200, 'Brio']);
+  assert.equal(canonical(merge(fresh(), m)), canonical(m)); // perangkat baru tidak menimpa
+});
+test('alamat dan tautan', () => {
+  const cfg = { url: 'https://script.google.com/macros/s/AKfy-c_b/exec', kode: 'a'.repeat(32) };
+  assert.ok(validUrl(cfg.url)); assert.ok(validUrl('https://script.google.com/a/macros/contoh.com/s/AKf/exec'));
+  for (const u of ['https://script.google.com.evil.com/macros/s/a/exec', 'http://script.google.com/macros/s/a/exec', 'https://script.google.com/macros/s/a/dev']) assert.ok(!validUrl(u), u);
+  assert.deepEqual(readLink(new URL(makeLink('https://x.io/a/', cfg)).hash), cfg); assert.equal(readLink('#sambung=abc'), null);
+});
+test('skrip asli: simpan, bentrok, tab lama aman, teks bukan rumus', async (t) => {
+  const g = fakeScript(); const cfg = { url: 'x', kode: g.kode };
+  t.mock.method(globalThis, 'fetch', async (_, o) => new Response(g.post(o.body)));
+  const dev = (s) => ({ s, sync() { return syncOnce(cfg, () => this.s, (n) => { this.s = n; }, () => ({ riwayat: this.s.history.map((h) => [h.date, h.km, 'Oli', h.cost, h.place, h.note]), jadwal: [['Oli', 7000, 180, '2026-12-20', 45000, '2027-06-18', 52000]] })); } });
+  const a = dev(edit(fresh(), 10, (s) => s.history.push(log('h1')))), b = dev(edit(fresh(), 20, (s) => s.history.push(log('h2'))));
+  await Promise.all([a.sync(), b.sync()]); await a.sync();
+  assert.equal(a.s.history.length, 2); assert.equal(canonical(a.s), canonical(b.s));
+  assert.equal(g.tabs['1. JADWAL'].cells[0][0], 'asli');
+  assert.equal(g.tabs['Servisku Riwayat'].cells[1][4], "'=1+1"); assert.equal(g.tabs['Servisku Jadwal'].cells[1][7], '=F2-TODAY()');
+  // Data besar dipecah, lalu mengecil lagi.
+  a.s = edit(a.s, 99, (s) => { for (let i = 0; i < 400; i++) s.history.push({ ...log(`x${i}`), note: '='.repeat(290) }); }); await a.sync();
+  assert.ok(g.tabs._servisku.cells.length > 3); assert.ok(g.tabs._servisku.cells.every((r) => r[0].length < 50000)); await b.sync(); assert.equal(b.s.history.length, 402);
+  b.s = edit(b.s, 200, (s) => { s.history = []; }); await b.sync(); await a.sync(); assert.equal(a.s.history.length, 0);
+  await assert.rejects(syncOnce({ url: 'x', kode: 'salah' }, () => a.s, () => {}, () => ({})), /Kode rahasia salah/);
+});

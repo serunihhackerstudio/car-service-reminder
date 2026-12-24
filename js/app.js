@@ -1,5 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, isDate, lastService } from './logic.js';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE } from './data.js?v=3';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, isDate, lastService, stamp, canonical, sheetViews } from './logic.js?v=3';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=3';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -13,18 +14,23 @@ const fresh = () => normalize({ items: structuredClone(ITEMS), history: [] });
 
 /* ---------- penyimpanan ---------- */
 let state = load();
+let saved = structuredClone(state); // keadaan terakhir yang tersimpan, untuk mengetahui apa yang berubah
 function load() {
   let raw = null;
-  try { raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch {
+  try { raw = localStorage.getItem(KEY); if (raw) { const d = JSON.parse(raw), n = normalize(d); return d.v === 2 ? n : stamp(fresh(), n, Date.now()); } } catch {
     // Data rusak: simpan salinannya supaya tidak hilang tertimpa.
     try { if (raw) localStorage.setItem(`${KEY}.rusak`, raw); } catch { /* penyimpanan tidak tersedia */ }
   }
   return fresh();
 }
+function write() {
+  saved = structuredClone(state);
+  try { localStorage.setItem(KEY, JSON.stringify(state)); return true; } catch { toast('Gagal menyimpan: penyimpanan browser penuh atau diblokir.'); return false; }
+}
 function save(msg) {
-  try { localStorage.setItem(KEY, JSON.stringify(state)); if (msg) toast(msg); }
-  catch { toast('Gagal menyimpan: penyimpanan browser penuh atau diblokir.'); }
-  render();
+  state = stamp(saved, state, Date.now());
+  if (write() && msg) toast(msg);
+  render(); syncSoon();
 }
 let toastT;
 function toast(m) {
@@ -243,7 +249,7 @@ function navigate() {
   running = vt;
   vt.ready.catch(() => {}); vt.finished.catch(() => {}).finally(() => { if (running === vt) running = null; });
 }
-addEventListener('hashchange', navigate);
+addEventListener('hashchange', () => { if (!acceptLink()) navigate(); });
 // Selama transisi, sentuhan ditangkap lapisan transisi. Teruskan ke tombol di bawahnya supaya tidak ada ketukan yang hilang.
 let running = null, dropped = false;
 addEventListener('pointerdown', (e) => { dropped = !!running && e.target === document.documentElement; if (dropped) running.skipTransition(); }, true);
@@ -309,7 +315,8 @@ function itemDialog(id) {
     if (bd && (!isDate(bd) || diffDays(bd, today()) > 0)) return fail('Tanggal servis awal tidak valid.');
     const same = i && i.km === km && i.days === days;
     const next = { id: i?.id || uid(), name, km, days, kmLabel: same ? i.kmLabel : '', note: getStr(fd, 'note'), baseDate: bd || null, baseKm: getNum(fd, 'baseKm'), active: fd.has('active') };
-    if (i) Object.assign(i, next); else state.items.push(next);
+    const cur = i && state.items.find((x) => x.id === i.id); // sinkronisasi bisa mengganti data selama dialog terbuka
+    if (cur) Object.assign(cur, next); else state.items.push(next);
     dlg.close(); save('Perawatan tersimpan.');
   });
 }
@@ -320,11 +327,13 @@ function settingsDialog() {
     <div class="two">${field('Nama mobil', 'name', car.name, 'maxlength="60"')}${field('Nomor polisi', 'plate', car.plate, 'maxlength="15"')}</div>
     ${numField('Odometer sekarang (km)', 'odo', car.odo)}
     <div class="two">${numField('Ingatkan sebelum (hari)', 'warnDays', s.warnDays)}${numField('Ingatkan sebelum (km)', 'warnKm', s.warnKm)}</div>
-    <div><h3>Data</h3><p class="mute small">Data tersimpan hanya di browser ini. Simpan cadangan agar aman, atau untuk pindah ke perangkat lain.</p>
+    <div><h3>Google Sheet</h3><p class="mute small">${sync.cfg ? 'Tersambung. Data tersimpan di browser ini dan di Google Sheet Anda.' : 'Belum tersambung. Data tersimpan hanya di browser ini.'}</p>
+    <button type="button" class="btn" style="margin-top:10px" data-act="sync">${sync.cfg ? 'Lihat sinkronisasi' : 'Sambungkan ke Google Sheet'}</button></div>
+    <div><h3>Cadangan</h3><p class="mute small">Simpan salinan semua data sebagai file, atau pulihkan dari file.</p>
     <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:10px"><button type="button" class="btn" data-act="backup">Unduh cadangan</button><button type="button" class="btn" data-act="restore">Pulihkan cadangan</button><button type="button" class="btn bad" data-act="reset">Kembali ke data awal</button></div></div>`,
   SAVE, (fd) => {
-    Object.assign(car, { name: getStr(fd, 'name') || 'Mobil Saya', plate: getStr(fd, 'plate').toUpperCase(), odo: getNum(fd, 'odo') });
-    Object.assign(s, { warnDays: getNum(fd, 'warnDays') ?? 30, warnKm: getNum(fd, 'warnKm') ?? 1000 });
+    Object.assign(state.car, { name: getStr(fd, 'name') || 'Mobil Saya', plate: getStr(fd, 'plate').toUpperCase(), odo: getNum(fd, 'odo') });
+    Object.assign(state.settings, { warnDays: getNum(fd, 'warnDays') ?? 30, warnKm: getNum(fd, 'warnKm') ?? 1000 });
     dlg.close(); save('Pengaturan tersimpan.');
   });
 }
@@ -343,6 +352,89 @@ function restore() {
     } catch { fail('File ini bukan cadangan Servisku yang valid.'); }
   };
   i.click();
+}
+
+/* ---------- sinkronisasi Google Sheet ---------- */
+const SYNC_KEY = 'servisku.sync';
+function loadCfg() { try { const c = JSON.parse(localStorage.getItem(SYNC_KEY)); return c && validUrl(c.url) && validCode(c.kode) ? c : null; } catch { return null; } }
+const sync = { cfg: loadCfg(), busy: false, again: false, error: '', at: null, timer: 0 };
+function setCfg(c) {
+  sync.cfg = c; sync.error = ''; sync.at = null;
+  try { if (c) localStorage.setItem(SYNC_KEY, JSON.stringify(c)); else localStorage.removeItem(SYNC_KEY); } catch { toast('Sambungan tidak bisa disimpan di browser ini.'); }
+  showSync();
+}
+const syncText = () => (sync.busy ? 'Sedang menyinkronkan' : sync.error ? sync.error : sync.at ? `Sinkron terakhir pukul ${sync.at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}` : 'Belum disinkronkan');
+function showSync() {
+  const b = $('#sync'); b.hidden = !sync.cfg;
+  b.dataset.s = sync.busy ? 'busy' : sync.error ? 'err' : sync.at ? 'ok' : '';
+  b.setAttribute('aria-label', `Google Sheet: ${syncText()}`);
+  const t = $('#sync-state'); if (t) { t.textContent = syncText(); t.classList.toggle('bad', !sync.busy && !!sync.error); }
+}
+function syncSoon(ms = 1200) { if (!sync.cfg) return; clearTimeout(sync.timer); sync.timer = setTimeout(runSync, ms); }
+function applyRemote(next) {
+  if (canonical(next) === canonical(state)) return;
+  state = next; write();
+  // Jangan ganggu orang yang sedang mengetik di kotak pencarian.
+  if (document.activeElement?.id === 'q') $('#rows').innerHTML = scheduleRows(route().f); else render();
+}
+async function runSync() {
+  if (!sync.cfg) return false;
+  if (sync.busy) { sync.again = true; return false; }
+  clearTimeout(sync.timer);
+  const cfg = sync.cfg;
+  sync.busy = true; showSync();
+  try {
+    await syncOnce(cfg, () => state, (n) => { if (sync.cfg === cfg) applyRemote(n); }, (s) => sheetViews(s, today()));
+    if (sync.cfg === cfg) { sync.error = ''; sync.at = new Date(); }
+  } catch (e) { if (sync.cfg === cfg) sync.error = e.message; }
+  sync.busy = false; showSync();
+  if (sync.again) { sync.again = false; syncSoon(0); }
+  return sync.cfg === cfg && !sync.error;
+}
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); } catch { fail('Browser menolak menyalin. Coba lagi, atau buka di browser lain.'); }
+}
+function syncDialog() {
+  if (sync.cfg) {
+    open('Google Sheet', `<p id="sync-state" class="left"></p>
+      <p>Setiap perubahan otomatis dikirim ke Google Sheet Anda. Data dari perangkat lain diambil saat aplikasi dibuka.</p>
+      <button type="button" class="btn pri" data-act="sync-now">Sinkronkan sekarang</button>
+      <div><h3>Sambungkan perangkat lain</h3><p class="mute small">Salin tautan ini lalu buka di HP atau laptop Anda yang lain. Tautan berisi kode rahasia, jadi jangan bagikan ke orang lain.</p>
+      <button type="button" class="btn" style="margin-top:10px" data-act="sync-link">Salin tautan sambungan</button></div>
+      <button type="button" class="btn bad" data-act="sync-off">Putuskan sambungan</button>`, '', null);
+    return showSync();
+  }
+  open('Sambungkan ke Google Sheet', `<p>Cukup sekali, sekitar 5 menit. Paling mudah lewat laptop.</p>
+    <ol class="steps">
+      <li><b>Batasi akses Sheet.</b> Di Google Sheet, buka Bagikan lalu ubah akses umum menjadi Dibatasi. Jika tidak, siapa pun yang punya tautan Sheet bisa melihat biaya dan nomor polisi Anda.</li>
+      <li><b>Buka Ekstensi &gt; Apps Script</b> di Sheet itu. Hapus isi editor, tempel skrip ini, lalu simpan.<br><button type="button" class="btn" data-act="copy-script">Salin skrip</button></li>
+      <li><b>Pilih fungsi pasang, lalu klik Jalankan.</b> Izinkan akses. Bila muncul peringatan aplikasi belum diverifikasi, pilih Lanjutan lalu buka proyeknya; skrip ini milik Anda sendiri. Salin kode rahasia dari Log eksekusi.</li>
+      <li><b>Klik Terapkan &gt; Deployment baru</b>, pilih jenis Aplikasi web. Jalankan sebagai: Saya. Yang memiliki akses: Siapa saja. Salin URL aplikasi web.</li>
+      <li><b>Isi keduanya di sini.</b></li></ol>
+    ${field('URL aplikasi web', 'url', '', 'type="url" placeholder="https://script.google.com/macros/s/.../exec"')}
+    ${field('Kode rahasia', 'kode', '', 'autocapitalize="off" spellcheck="false"')}`,
+  '<button class="btn pri">Sambungkan</button>', async (fd) => {
+    const cfg = { url: getStr(fd, 'url'), kode: getStr(fd, 'kode').toLowerCase() };
+    if (!validUrl(cfg.url)) return fail('URL harus diawali https://script.google.com dan diakhiri /exec.');
+    if (!validCode(cfg.kode)) return fail('Kode rahasia terdiri dari 32 huruf dan angka.');
+    connect(cfg);
+  });
+}
+async function connect(cfg) {
+  const b = $('.df .btn', dlg); if (b) { b.disabled = true; b.textContent = 'Menyambungkan…'; }
+  setCfg(cfg);
+  if (await runSync()) { if (dlg.open) dlg.close(); return toast('Tersambung ke Google Sheet.'); }
+  const m = sync.error; setCfg(null);
+  if (b?.isConnected) { b.disabled = false; b.textContent = 'Sambungkan'; fail(m); } else toast(m);
+}
+/** Tautan sambungan dari perangkat lain. Selalu minta persetujuan karena data akan dikirim ke alamat itu. */
+function acceptLink() {
+  const cfg = readLink(location.hash);
+  if (!location.hash.startsWith('#sambung=')) return false;
+  history.replaceState(null, '', location.pathname);
+  if (!cfg) toast('Tautan sambungan tidak valid.');
+  else if (confirm('Sambungkan perangkat ini ke Google Sheet dari tautan? Data servis di perangkat ini akan digabung dan dikirim ke sana. Lanjutkan hanya jika tautan ini Anda buat sendiri.')) connect(cfg);
+  return true;
 }
 
 const ACT = {
@@ -369,7 +461,12 @@ const ACT = {
   },
   backup: () => { download(`servisku-${today()}.json`, JSON.stringify(state, null, 1), 'application/json'); toast('Cadangan diunduh.'); },
   restore,
-  reset: () => { if (confirm('Hapus semua perubahan dan riwayat, lalu kembali ke data awal dari spreadsheet?')) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
+  reset: () => { if (confirm(`Hapus semua perubahan dan riwayat, lalu kembali ke data awal dari spreadsheet?${sync.cfg ? ' Riwayat di Google Sheet dan perangkat lain yang tersambung juga ikut terhapus.' : ''}`)) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
+  sync: () => syncDialog(),
+  'sync-now': async () => { if (await runSync()) toast('Data sudah sinkron.'); },
+  'sync-off': () => { if (confirm('Putuskan sambungan di perangkat ini? Data di perangkat ini dan di Google Sheet tetap ada.')) { setCfg(null); dlg.close(); toast('Sambungan diputus.'); } },
+  'sync-link': () => copy(makeLink(location.href.split('#')[0], sync.cfg), 'Tautan disalin. Buka di perangkat Anda yang lain.'),
+  'copy-script': async () => { try { const r = await fetch('apps-script/Servisku.gs'); if (!r.ok) throw 0; copy(await r.text(), 'Skrip disalin.'); } catch { fail('Skrip gagal dimuat. Periksa internet Anda.'); } },
   tire: (d) => pickTire(Number(d.i)),
   zoom: (d) => open(d.cap, `<img src="${d.src}" alt="${esc(d.cap)}">`, '', null, 'zoom'),
 };
@@ -379,9 +476,12 @@ document.addEventListener('input', (e) => {
   if ('num' in e.target.dataset) { const d = e.target.value.replace(/\D/g, '').slice(0, 10); e.target.value = d ? num(Number(d)) : ''; }
 });
 // Tab lain mengubah data, atau aplikasi dibuka lagi di hari berikutnya.
-addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); render(); } });
+addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); saved = structuredClone(state); render(); } if (e.key === SYNC_KEY) { sync.cfg = loadCfg(); showSync(); } });
 let shown = today();
-document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== shown) { shown = today(); render(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (today() !== shown) { shown = today(); render(); } syncSoon(0); });
+addEventListener('online', () => syncSoon(0));
 
 render(true);
+showSync();
+if (!acceptLink()) syncSoon(0);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
