@@ -3,16 +3,17 @@
 @font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(../fonts/barlow-latin-600-normal.woff2)}
 @font-face{font-family:"Barlow Condensed";font-weight:600;font-display:swap;src:url(../fonts/barlow-condensed-latin-600-normal.woff2)}
 @font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(../fonts/barlow-condensed-latin-700-normal.woff2)}
-:root{color-scheme:light dark;
+:root{color-scheme:light;
   --bg:#f3f5f8;--card:#fff;--ink:#121a24;--mute:#56626f;--line:#e3e8ed;--field:#8492a0;--soft:#e8edf2;
   --blue:#2350c4;--link:#1f49b6;--over:#b3261e;--soon:#8a5300;--ok:#1c6b45;
   --over-f:#dc3b32;--soon-f:#e8a020;--ok-f:#2fa06b;--soon-bg:#fbeed3;
   --glass:#ffffffd9;--shade:0 1px 2px #1b2a3d0f,0 8px 24px -12px #1b2a3d2e;
   --cond:"Barlow Condensed","Arial Narrow",sans-serif;--r:16px;--ease:cubic-bezier(.2,.8,.2,1)}
-@media (prefers-color-scheme:dark){:root{
+/* Atribut data-gelap dipasang skrip di index.html sesuai pilihan di Pengaturan atau perangkat */
+:root[data-gelap]{color-scheme:dark;
   --bg:#0b1017;--card:#151d27;--ink:#e9eef3;--mute:#9fadba;--line:#243040;--field:#66768a;--soft:#1f2a37;
   --blue:#2f5fdb;--link:#9db8ff;--over:#ff9d95;--soon:#f5c063;--ok:#7fd3a6;--soon-bg:#3a2c10;
-  --glass:#151d27d9;--shade:0 0 0 1px #243040}}
+  --glass:#151d27d9;--shade:0 0 0 1px #243040}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%;scroll-padding-top:80px;interpolate-size:allow-keywords}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 Barlow,system-ui,sans-serif;padding-bottom:calc(96px + env(safe-area-inset-bottom));overflow-x:clip}
@@ -239,6 +240,13 @@ a.mon{color:#fff}a.mon:hover{background:#ffffff1a}a.mon[aria-current]{background
 .pfx p{margin:0 14px 14px;padding:10px 13px;border-radius:12px;background:color-mix(in srgb,var(--over-f) 12%,var(--card));color:var(--over);font-weight:500;animation:rise .35s var(--ease)}
 .pc.off{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 16px;box-shadow:none;background:var(--soft);color:var(--mute)}
 .sunb{background:color-mix(in srgb,#ffc93d 30%,var(--card));color:var(--soon)}
+/* Pilihan tampilan */
+.tm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tm button{display:grid;justify-items:center;gap:8px;min-width:0;padding:8px 4px 10px;border:1px solid var(--line);border-radius:16px;background:none;font-weight:600;font-size:15px;transition:border-color .25s,background .25s,transform .25s var(--ease)}
+.tm button:active{transform:scale(.96)}.tm button[aria-pressed=true]{border-color:var(--link);box-shadow:inset 0 0 0 1px var(--link);background:color-mix(in srgb,var(--blue) 9%,transparent)}
+.tm svg{width:100%;max-width:88px;height:auto;border-radius:10px;stroke:none}
+[data-go=tema] *{view-transition-name:none!important}
+[data-go=tema]::view-transition-old(root),[data-go=tema]::view-transition-new(root){animation:none;mix-blend-mode:normal}
 /* Tren cek pagi */
 .tk-back{display:inline-flex;align-items:center;gap:6px;margin-top:12px;padding:8px 0;font-weight:600;text-decoration:none}
 .tk-top{margin-top:6px}

@@ -1,6 +1,6 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=13';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=13';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=13';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=14';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=14';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=14';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -635,7 +635,7 @@ addEventListener('click', (e) => { if (dropped && e.target === document.document
 const dlg = $('#dlg'), askDlg = $('#ask');
 let onSubmit = null, dirty = false;
 const badge = (svg, cls = '') => `<span class="bdg ${cls}" aria-hidden="true"><svg viewBox="0 0 24 24">${svg}</svg></span>`;
-const PATHS = { car: '<path d="M4 16v-3.5l2-5A2 2 0 0 1 7.9 6h8.2A2 2 0 0 1 18 7.5l2 5V16zM4 12.5h16M6 16v2M18 16v2M7.5 14.3h.1M16.5 14.3h.1"/>', bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>',
+const PATHS = { look: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17z" fill="currentColor"/>', car: '<path d="M4 16v-3.5l2-5A2 2 0 0 1 7.9 6h8.2A2 2 0 0 1 18 7.5l2 5V16zM4 12.5h16M6 16v2M18 16v2M7.5 14.3h.1M16.5 14.3h.1"/>', bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4"/>',
   cloud: '<path d="M7 18.5a4.2 4.2 0 0 1-.4-8.4 5.6 5.6 0 0 1 10.9 1.2A3.7 3.7 0 0 1 17 18.5z"/>', file: '<path d="M12 4v10M8 10.5l4 4 4-4M5 19.5h14"/>', gear: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>', odo: '<path d="M5 17a8.5 8.5 0 1 1 14 0M12 13.5l3.5-4"/>', plus: '<path d="M12 5v14M5 12h14"/>', warn: '<path d="M12 4l9 15.5H3zM12 10v4M12 16.7v.1"/>', ask: '<path d="M9 9.5a3 3 0 1 1 4.3 2.7c-.9.4-1.3 1-1.3 2M12 17.5v.1"/>' };
 function open(title, body, foot, submit, { cls = '', lead = '', sub = '' } = {}) {
@@ -756,10 +756,24 @@ function itemDialog(id) {
   }, i ? { lead: ring(r), sub: esc(every(i)) } : { lead: badge(PATHS.plus), sub: 'Isi interval jarak, waktu, atau keduanya' });
 }
 
+/* Pilihan tampilan, hanya untuk perangkat ini. Gambar kecilnya meniru layar aplikasi. */
+const mini = (dark, clip = '') => { const [bg, card, ln] = dark ? ['#0b1017', '#1f2a37', '#66768a'] : ['#e8edf2', '#fff', '#a9b5c1']; return `<g ${clip}><path fill="${bg}" d="M0 0h88v56H0z"/><rect x="8" y="8" width="72" height="18" rx="5" fill="#2350c4"/><rect x="8" y="31" width="72" height="17" rx="5" fill="${card}"/><path fill="${ln}" d="M14 37h34v2H14zM14 42h22v2H14z"/></g>`; };
+const THEMES = [['auto', 'Otomatis', `${mini(false)}${mini(true, 'style="clip-path:polygon(60% 0,100% 0,100% 100%,40% 100%)"')}`], ['terang', 'Terang', mini(false)], ['gelap', 'Gelap', mini(true)]];
+const themeHint = (t) => (t === 'auto' ? 'Mengikuti mode gelap atau terang di perangkat ini.' : `Selalu ${t} di perangkat ini.`);
+function pickTheme(t, x, y) {
+  const root = document.documentElement, was = root.hasAttribute('data-gelap'), dark = t === 'gelap' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+  const swap = () => { window.tema(t); document.querySelectorAll('.tm button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === t)); const h = $('#tm-h'); if (h) h.textContent = themeHint(t); };
+  if (was === dark || !document.startViewTransition || calm()) return swap();
+  // Tampilan baru membuka sebagai lingkaran dari tombol yang diketuk.
+  root.dataset.go = 'tema'; transit(swap);
+  running.ready.then(() => root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] }, { duration: 550, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' })).catch(() => {});
+}
 function settingsDialog() {
+  const now = window.tema();
   const { car, settings: s } = state;
   open('Pengaturan', `
     ${block(PATHS.car, 'Mobil', `<div class="two">${field('Nama mobil', 'name', car.name, 'maxlength="60"')}${field('Nomor polisi', 'plate', car.plate, 'maxlength="15" autocapitalize="characters"')}</div>${numField('Odometer sekarang', 'odo', car.odo, 'km')}`)}
+    ${block(PATHS.look, 'Tampilan', `<div class="tm" role="group" aria-label="Mode tampilan">${THEMES.map(([k, l, g]) => `<button type="button" data-act="tema" data-t="${k}" aria-pressed="${k === now}"><svg viewBox="0 0 88 56" aria-hidden="true">${g}</svg>${l}</button>`).join('')}</div><p class="mute small" id="tm-h" aria-live="polite">${themeHint(now)}</p>`)}
     ${block(PATHS.bell, 'Tandai "Segera" saat tersisa', `<div class="two">${numField('Waktu', 'warnDays', s.warnDays, 'hari')}${numField('Jarak', 'warnKm', s.warnKm, 'km')}</div>`)}
     ${block(PATHS.cloud, 'Google Sheet', `<p class="mute small">${sync.cfg ? 'Tersambung. Data tersimpan di browser ini dan di Google Sheet Anda.' : 'Belum tersambung. Data tersimpan hanya di browser ini.'}</p><button type="button" class="btn" data-act="sync">${sync.cfg ? 'Lihat sinkronisasi' : 'Sambungkan ke Google Sheet'}</button>`)}
     ${block(PATHS.file, 'Cadangan', '<p class="mute small">Simpan salinan semua data sebagai file, atau pulihkan dari file.</p><div class="two"><button type="button" class="btn" data-act="backup">Unduh</button><button type="button" class="btn" data-act="restore">Pulihkan</button></div><button type="button" class="link bad" data-act="reset">Kembali ke data awal</button>')}`,
@@ -898,6 +912,7 @@ const ACT = {
   'tren-hapus': async (d) => { if (await ask(`Hapus cek ${date(d.d)}?`, 'Tren akan dihitung ulang tanpa hari itu.', 'Hapus')) { state.checks = state.checks.filter((c) => c.date !== d.d); save('Catatan cek dihapus.'); } },
   'pagi-skip': (d) => { const m = morning(); m.skip = m.skip.includes(d.id) ? m.skip.filter((x) => x !== d.id) : [...m.skip, d.id]; m.list = MORNING.filter((x) => !(x.opt && m.skip.includes(x.id))); delete m.v[d.id]; keepMorning(m); render(); },
   settings: settingsDialog,
+  tema: (d) => { const b = $(`.tm [data-t=${d.t}]`).getBoundingClientRect(); pickTheme(d.t, b.x + b.width / 2, b.y + b.height / 2); },
   odo: () => open('Perbarui odometer', numField('Angka odometer sekarang', 'odo', state.car.odo, 'km', 'autofocus class="huge"'), SAVE, (fd) => {
     const v = getNum(fd, 'odo'); if (v == null) return fail('Isi angka odometer.');
     state.car.odo = v; dlg.close(); save('Odometer diperbarui.');
@@ -935,7 +950,7 @@ document.addEventListener('input', (e) => {
 });
 for (const t of ['pointerover', 'focusin']) document.addEventListener(t, (e) => { const b = e.target.closest?.('.pt'); if (b) pickFuel(b.dataset.id); });
 // Tab lain mengubah data, atau aplikasi dibuka lagi di hari berikutnya.
-addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); saved = structuredClone(state); render(); } if (e.key === SYNC_KEY) { sync.cfg = loadCfg(); showSync(); } });
+addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); saved = structuredClone(state); render(); } if (e.key === 'servisku.tema') window.tema(); if (e.key === SYNC_KEY) { sync.cfg = loadCfg(); showSync(); } });
 let shown = today();
 document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (today() !== shown) { shown = today(); render(); } syncSoon(0); });
 addEventListener('online', () => syncSoon(0));
