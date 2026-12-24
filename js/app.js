@@ -27,7 +27,14 @@ function save(msg) {
   render();
 }
 let toastT;
-function toast(m) { const t = $('#toast'); t.textContent = m; clearTimeout(toastT); toastT = setTimeout(() => { t.textContent = ''; }, 3500); }
+function toast(m) {
+  const t = $('#toast'); clearTimeout(toastT);
+  $('span', t).textContent = m;
+  // Popover: selalu tampil di atas dialog yang sedang terbuka.
+  try { t.hidePopover(); t.showPopover(); } catch { /* browser lama */ }
+  t.classList.add('show');
+  toastT = setTimeout(() => { t.classList.remove('show'); try { t.hidePopover(); } catch { /* browser lama */ } }, 3500);
+}
 
 /* ---------- teks ---------- */
 const LABEL = { over: 'Terlambat', soon: 'Segera', ok: 'Aman', unset: 'Belum dicatat' };
@@ -54,11 +61,23 @@ function every(i) {
 }
 
 /* ---------- komponen ---------- */
-const row = (r) => `<li class="item">
-  <button class="open" data-act="item" data-id="${r.item.id}">${esc(r.item.name)}</button>
-  <button class="btn done" data-act="log" data-id="${r.item.id}" aria-label="Catat servis ${esc(r.item.name)}">Catat</button>
-  <div><span class="pill ${r.status} num">${leftText(r)}</span>${r.status === 'unset' ? '' : `<div class="bar" aria-hidden="true"><i class="${r.status}" style="width:${Math.max(3, r.used * 100)}%"></i></div>`}</div>
-  <div class="meta num">${esc(every(r.item))}${dueText(r) ? `. Jatuh tempo ${dueText(r)}` : ''}</div></li>`;
+const ICONS = [
+  [/oli|coolant|minyak|cairan/i, '<path d="M12 3.5c3 3.7 5.5 6.5 5.5 10a5.5 5.5 0 0 1-11 0c0-3.5 2.5-6.3 5.5-10z"/>'],
+  [/ban\b|spooring|balancing|angin|velg/i, '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/><path d="M12 3.5V9M12 15v5.5M3.5 12H9M15 12h5.5"/>'],
+  [/rem\b/i, '<circle cx="12" cy="12" r="5"/><path d="M5.5 5.5a9.2 9.2 0 0 0 0 13M18.5 5.5a9.2 9.2 0 0 1 0 13M12 9.5v3M12 14.5v.1"/>'],
+  [/\bAC\b|kabin/, '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5"/>'],
+  [/aki|battery|busi|kabel/i, '<path d="M13 3L5.5 13.5H11L10 21l7.5-10.5H12z"/>'],
+  [/filter|fuel/i, '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>'],
+  [/radiator|thermostat|fan/i, '<path d="M14 13.5V5a2 2 0 0 0-4 0v8.5a4 4 0 1 0 4 0zM12 9v7"/>'],
+];
+const WRENCH = '<path d="M20 7.5a5 5 0 0 1-6.6 4.7L7 18.6a1.8 1.8 0 0 1-2.6-2.6l6.4-6.4A5 5 0 0 1 16.5 4L13.8 6.7l.7 2.8 2.8.7z"/>';
+const icon = (name) => `<svg viewBox="0 0 24 24">${(ICONS.find(([re]) => re.test(name)) || [0, WRENCH])[1]}</svg>`;
+const ring = (r) => `<span class="ring ${r.status}" aria-hidden="true"><svg class="arc" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21"/>${r.status === 'unset' ? '' : `<circle class="v" cx="24" cy="24" r="21" pathLength="100" stroke-dasharray="${Math.max(4, r.used * 100)} 100"/>`}</svg>${icon(r.item.name)}</span>`;
+const row = (r, n) => `<li class="item" style="--n:${Math.min(n, 12)}">${ring(r)}
+  <div class="body"><button class="open" data-act="item" data-id="${r.item.id}">${esc(r.item.name)}</button>
+  <p class="left ${r.status} num">${leftText(r)}</p>
+  <p class="meta num">${esc(every(r.item))}${dueText(r) ? `. Jatuh tempo ${dueText(r)}` : ''}</p></div>
+  <button class="btn done" data-act="log" data-id="${r.item.id}" aria-label="Catat servis ${esc(r.item.name)}">Catat</button></li>`;
 const list = (rs) => `<ul class="list">${rs.map(row).join('')}</ul>`;
 
 const today = () => todayISO();
@@ -66,20 +85,34 @@ const results = () => evaluateAll({ ...state, items: state.items.filter((i) => i
 const count = (rs) => rs.reduce((a, r) => (a[r.status]++, a), { over: 0, soon: 0, ok: 0, unset: 0 });
 
 /* ---------- halaman ---------- */
+// Panel instrumen: busur 240 derajat, jarum dari -120 sampai +120.
+const ang = (p) => -120 + p * 2.4;
+function dialSVG(p) {
+  const ticks = Array.from({ length: 25 }, (_, i) => `<path d="M100 ${i % 6 ? 27 : 24}V33" transform="rotate(${-120 + i * 10} 100 100)" class="${i % 6 ? '' : 'big'}"/>`).join('');
+  const tone = p == null ? '' : p >= 80 ? 'ok' : p >= 50 ? 'soon' : 'over';
+  return `<svg viewBox="0 0 200 160" aria-hidden="true"><path class="track" d="M27.3 142A84 84 0 1 1 172.7 142"/>
+  ${p == null ? '' : `<path class="val ${tone}" pathLength="100" style="--p:${p}" d="M27.3 142A84 84 0 1 1 172.7 142"/>`}
+  <g class="ticks">${ticks}</g><g class="needle" style="--a:${ang(p ?? 0)}deg"><path d="M97.5 60L100 30L102.5 60Z"/></g></svg>`;
+}
+
 function home() {
   const rs = results(), c = count(rs), due = rs.filter((r) => r.status === 'over' || r.status === 'soon');
   const next = rs.filter((r) => r.status === 'ok').slice(0, 5), first = rs[0], { car } = state;
   const has = first && first.status !== 'unset';
   const title = c.over ? `${c.over} perawatan sudah lewat jadwal` : has ? first.item.name : 'Belum ada servis tercatat';
   const when = c.over ? `Paling lama: ${esc(first.item.name)}, ${leftText(first).toLowerCase()}` : has ? `${leftText(first)}, ${dueText(first)}` : 'Catat servis pertama untuk mulai menghitung.';
-  const digits = car.odo == null ? '<b>–</b><b>–</b><b>–</b><b>–</b><b>–</b><b>–</b>' : [...String(car.odo).padStart(6, '0')].map((d) => `<b>${d}</b>`).join('');
-  return `<div class="sticker"><div>
-    <div class="st-main"><p class="lab">${esc(car.name)}${car.plate ? `, ${esc(car.plate)}` : ''}</p><h1>${esc(title)}</h1><p class="st-when num">${when}</p>
-      <div class="st-act"><button class="btn" data-act="log">Catat servis</button><button class="btn alt" data-act="ics">Pasang ke kalender</button></div></div>
-    <div class="st-odo"><div><p class="lab">Odometer</p><div class="digits" role="img" aria-label="${car.odo == null ? 'Belum diisi' : `${num(car.odo)} kilometer`}">${digits}<span>km</span></div></div>
-      <button class="btn alt" data-act="odo">${car.odo == null ? 'Isi odometer' : 'Perbarui'}</button></div>
-  </div></div>
-  <div class="tally num">${Object.keys(c).map((k) => `<a class="${k}" href="#jadwal/${k}"><b>${c[k]}</b>${LABEL[k]}</a>`).join('')}</div>
+  const tracked = c.over + c.soon + c.ok, pct = tracked ? Math.round(((c.ok + c.soon) / tracked) * 100) : null;
+  const wheel = '0123456789'.split('').map((d) => `<i>${d}</i>`).join('');
+  const digits = car.odo == null ? '<b>–</b>'.repeat(6) : [...String(car.odo).padStart(6, '0')].map((d, i) => `<b><span class="roll" data-d="${d}" style="--d:${d};--i:${i}">${wheel}</span></b>`).join('');
+  return `<div class="cluster">
+    <div class="dial" role="img" aria-label="${pct == null ? 'Belum ada perawatan yang dihitung' : `${pct} persen perawatan tercatat masih sesuai jadwal`}">${dialSVG(pct)}
+      <p class="pct"><b class="num" ${pct == null ? '' : `data-count="${pct}"`}>${pct ?? '–'}</b>${pct == null ? '' : '<span>%</span>'}</p><p class="cap">sesuai jadwal</p></div>
+    <div class="say"><p class="lab">${esc(car.name)}${car.plate ? `<span class="plate">${esc(car.plate)}</span>` : ''}</p><h1>${esc(title)}</h1><p class="when num">${when}</p>
+      <div class="st-act"><button class="btn lit" data-act="log">Catat servis</button><button class="btn ghost" data-act="ics">Pasang ke kalender</button></div></div>
+    <div class="odo"><p class="lab">Odometer</p><div class="digits" role="img" aria-label="${car.odo == null ? 'Belum diisi' : `${num(car.odo)} kilometer`}">${digits}<span>km</span></div>
+      <button class="btn ghost" data-act="odo">${car.odo == null ? 'Isi odometer' : 'Perbarui'}</button></div>
+  </div>
+  <div class="tally num">${Object.keys(c).map((k, i) => `<a class="${k}" href="#jadwal/${k}" style="--n:${i}"><b data-count="${c[k]}">${c[k]}</b>${LABEL[k]}</a>`).join('')}</div>
   <section><div class="head"><h2>Perlu dikerjakan</h2></div>${due.length ? list(due) : '<p class="empty">Tidak ada yang mendesak. Semua perawatan yang tercatat masih dalam jadwal.</p>'}</section>
   ${next.length ? `<section><div class="head"><h2>Berikutnya</h2><a href="#jadwal">Lihat semua jadwal</a></div>${list(next)}</section>` : ''}`;
 }
@@ -105,7 +138,7 @@ function historyPage() {
   const year = today().slice(0, 4), cost = hs.filter((h) => h.date.startsWith(year)).reduce((s, h) => s + (h.cost || 0), 0);
   const name = (h, id) => state.items.find((i) => i.id === id)?.name || h.names[id] || 'Perawatan terhapus';
   return `<div class="head"><h1>Riwayat servis</h1><button class="btn pri" data-act="log">Catat servis</button></div>
-  ${hs.length ? `<p class="mute num" style="margin-bottom:12px">Biaya tahun ${year}: Rp${num(cost)}</p><ul class="list">${hs.map((h) => `<li class="hist">
+  ${hs.length ? `<p class="mute num" style="margin-bottom:12px">Biaya tahun ${year}: Rp${num(cost)}</p><ul class="list">${hs.map((h, n) => `<li class="hist" style="--n:${Math.min(n, 12)}">
     <div class="hd"><h3 class="num">${date(h.date)}</h3><span class="num">${h.cost != null ? `Rp${num(h.cost)}` : ''}</span></div>
     <p class="mute small num">${[h.km != null && `${num(h.km)} km`, esc(h.place)].filter(Boolean).join(', ')}</p>
     <ul>${h.items.map((id) => `<li>${esc(name(h, id))}</li>`).join('')}</ul>${h.note ? `<p class="mute">${esc(h.note)}</p>` : ''}
@@ -113,23 +146,32 @@ function historyPage() {
     : '<div class="empty">Belum ada catatan. Setiap servis yang Anda catat akan muncul di sini, dan jadwal berikutnya dihitung ulang otomatis.<br><button class="btn" data-act="log">Catat servis pertama</button></div>'}`;
 }
 
-let tire = 0;
+let tire = 0, spin = 0;
 function tireSVG() {
-  const hl = (i) => `fill="${i === tire ? '#ffc93d' : '#fff'}"`;
-  return `<svg viewBox="0 0 300 190" aria-hidden="true"><defs><path id="arc" d="M32 168A118 118 0 0 1 268 168"/><clipPath id="c"><rect width="300" height="176"/></clipPath></defs>
-  <g clip-path="url(#c)"><circle cx="150" cy="168" r="146" fill="#20262d"/><circle cx="150" cy="168" r="142" fill="none" stroke="#4b5661" stroke-width="8" stroke-dasharray="9 5"/>
-  <circle cx="150" cy="168" r="96" fill="#aeb8c2"/><circle cx="150" cy="168" r="86" fill="#7b8793"/>
-  ${[-72, -36, 0, 36, 72].map((a) => `<path d="M140 168L144 84H156L160 168Z" fill="#dfe5ea" transform="rotate(${a} 150 168)"/>`).join('')}<circle cx="150" cy="168" r="22" fill="#eef2f5"/></g>
-  <text font-family="Barlow Condensed" font-weight="700" font-size="31" text-anchor="middle" letter-spacing="1"><textPath href="#arc" startOffset="50%"><tspan ${hl(0)}>175</tspan><tspan fill="#fff">/</tspan><tspan ${hl(1)}>65</tspan> <tspan ${hl(2)}>R</tspan><tspan ${hl(3)}>14</tspan> <tspan ${hl(4)}>82</tspan><tspan ${hl(5)}>T</tspan></textPath></text></svg>`;
+  const t = (i, x) => `<tspan data-t="${i}" ${i === tire ? 'class="on"' : ''}>${x}</tspan>`;
+  return `<svg viewBox="0 0 300 176" aria-hidden="true"><defs><path id="arc" d="M32 168A118 118 0 0 1 268 168"/></defs>
+  <g class="wheel" style="--spin:${spin}deg"><circle cx="150" cy="168" r="146" fill="#1b222b"/><circle cx="150" cy="168" r="142" fill="none" stroke="#4b5661" stroke-width="8" stroke-dasharray="9 5"/>
+  <circle cx="150" cy="168" r="96" fill="#aeb8c2"/><circle cx="150" cy="168" r="86" fill="#5f6c79"/>
+  ${Array.from({ length: 10 }, (_, a) => `<path d="M141 168L145 83H155L159 168Z" fill="#e3e9ee" transform="rotate(${a * 36} 150 168)"/>`).join('')}<circle cx="150" cy="168" r="24" fill="#f3f6f8"/></g>
+  <text><textPath href="#arc" startOffset="50%">${t(0, '175')}/${t(1, '65')} ${t(2, 'R')}${t(3, '14')} ${t(4, '82')}${t(5, 'T')}</textPath></text></svg>`;
 }
+const tireExp = () => `<h3>${TIRE[tire].title}</h3><p>${TIRE[tire].text}</p>`;
 const tireBox = () => `${tireSVG()}<div><div class="codes">${TIRE.map((t, i) => `<button data-act="tire" data-i="${i}" aria-pressed="${i === tire}" aria-label="${t.code}, ${t.title}">${t.code}</button>`).join('')}</div>
-  <div class="exp" aria-live="polite"><h3>${TIRE[tire].title}</h3><p>${TIRE[tire].text}</p></div></div>`;
+  <div class="exp" aria-live="polite">${tireExp()}</div></div>`;
+function pickTire(i) {
+  spin += (i - tire) * 72; tire = i;
+  $('.wheel').style.setProperty('--spin', `${spin}deg`);
+  document.querySelectorAll('[data-t]').forEach((e) => e.classList.toggle('on', Number(e.dataset.t) === i));
+  document.querySelectorAll('.codes button').forEach((e, n) => e.setAttribute('aria-pressed', n === i));
+  const x = $('.exp'); x.innerHTML = tireExp();
+  if (!calm()) x.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 280, easing: EASE });
+}
 function guide() {
   return `<h1>Panduan</h1>
   <section><div class="head"><h2>Membaca kode ban 175/65 R14 82T</h2></div><div class="tyre" id="tyre">${tireBox()}</div></section>
   <section><div class="head"><h2>Oli dan cairan</h2></div><div class="fluids">${FLUIDS.map((f) => `<div class="fluid"><h3>${f.name}</h3><p class="mute">${f.use}</p><div class="photos">${f.photos.map((p) => `<figure><button data-act="zoom" data-src="${p.src}" data-cap="${esc(p.cap)}" aria-label="Perbesar foto ${esc(p.cap)}"><img src="${p.src}" alt="" loading="lazy"></button><figcaption>${esc(p.cap)}</figcaption></figure>`).join('')}</div></div>`).join('')}</div></section>
   <section><div class="head"><h2>Kapan cairan diganti</h2></div><p class="mute" style="margin-bottom:12px">Banyak mobil rusak bukan karena umur, tapi karena cairan jarang diganti. Cairan punya umur pakai, jadi jangan menunggu habis atau rusak.</p>
-  <div class="box">${TIPS.map((t) => `<details><summary>${t.name}</summary><div class="in"><p>${t.use}</p><dl class="kv num">${t.rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><p class="warn">${t.warn}</p></div></details>`).join('')}</div>
+  <div class="box">${TIPS.map((t) => `<details name="tips"><summary>${t.name}</summary><div class="in"><p>${t.use}</p><dl class="kv num">${t.rows.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl><p class="warn">${t.warn}</p></div></details>`).join('')}</div>
   <p class="small mute" style="margin-top:12px">Sumber: <a href="${TIPS_SOURCE}" target="_blank" rel="noopener">Komunitas Honda Brio Club Indonesia</a>. Selalu utamakan buku manual mobil Anda.</p></section>`;
 }
 
@@ -137,13 +179,75 @@ function guide() {
 const NAV = [['beranda', 'Beranda', '<path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/>'], ['jadwal', 'Jadwal', '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'],
   ['riwayat', 'Riwayat', '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>'], ['panduan', 'Panduan', '<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>']];
 const route = () => { const [p, f] = location.hash.slice(1).split('/'); return { p: NAV.some((n) => n[0] === p) ? p : 'beranda', f: Object.hasOwn(FILTERS, f ?? '') ? f : 'semua' }; };
-function render() {
-  const { p, f } = route();
-  $('#nav').innerHTML = NAV.map(([k, l, i]) => `<a href="#${k}" ${k === p ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</a>`).join('');
-  $('#main').innerHTML = { beranda: home, jadwal: () => schedule(f), riwayat: historyPage, panduan: guide }[p]();
+$('#nav').innerHTML = `<i class="ind" aria-hidden="true"></i>${NAV.map(([k, l, i]) => `<a href="#${k}"><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</a>`).join('')}`;
+const PAGES = { beranda: home, jadwal: () => schedule(route().f), riwayat: historyPage, panduan: guide };
+const pos = (p) => NAV.findIndex((n) => n[0] === p);
+let page = route().p, filter = route().f;
+
+/* ---------- animasi ---------- */
+const EASE = 'cubic-bezier(.2,.8,.2,1)';
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dash = { p: 0, odo: null };
+
+function render(enter = false) {
+  const { p } = route(), main = $('#main');
+  $('#nav').style.setProperty('--i', pos(p));
+  $('#nav').querySelectorAll('a').forEach((a, i) => (i === pos(p) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
+  main.innerHTML = PAGES[p]();
+  main.classList.toggle('enter', enter);
+  if (p === 'beranda') animateHome(enter);
 }
-let page = route().p;
-addEventListener('hashchange', () => { render(); if (route().p !== page) { page = route().p; query = ''; render(); scrollTo(0, 0); $('#main').focus({ preventScroll: true }); } });
+
+/** Jarum menyapu penuh saat masuk, seperti kontak mobil dinyalakan; sesudah itu hanya bergerak dari nilai lama. */
+function animateHome(enter) {
+  const val = $('.val'), p = Number(val?.style.getPropertyValue('--p') || 0), from = enter ? 0 : dash.p;
+  const odo = [...document.querySelectorAll('.roll')], now = odo.map((e) => e.dataset.d).join(''), old = enter || !dash.odo ? '' : dash.odo;
+  dash.p = p; dash.odo = now;
+  if (calm()) return;
+  if (enter || p !== from) {
+    const stops = enter ? [0, 100, p] : [from, p], o = { duration: enter ? 1500 : 800, easing: 'ease-in-out' };
+    $('.needle').animate(stops.map((v) => ({ transform: `rotate(${ang(v)}deg)` })), o);
+    val?.animate(stops.map((v) => ({ strokeDashoffset: 100 - v })), o);
+  }
+  odo.forEach((e, i) => {
+    const a = Number(old.padStart(odo.length, '0').at(i - odo.length)), b = Number(e.dataset.d);
+    if (a !== b) e.animate([{ transform: `translateY(${-a * 10}%)` }, { transform: `translateY(${-b * 10}%)` }], { duration: 700 + (odo.length - i) * 110, easing: EASE });
+  });
+  if (enter) document.querySelectorAll('[data-count]').forEach((e) => countUp(e, Number(e.dataset.count)));
+}
+function countUp(e, to, t0 = performance.now(), ms = 1100) {
+  if (!to) return;
+  const step = (t) => {
+    const k = Math.min(1, Math.max(0, (t - t0) / ms));
+    e.textContent = Math.round(to * (1 - (1 - k) ** 3));
+    if (k < 1 && e.isConnected) requestAnimationFrame(step);
+  };
+  e.textContent = 0; requestAnimationFrame(step);
+}
+
+/** Perpindahan halaman memakai View Transitions bila ada; selain itu cukup animasi masuk CSS. */
+function navigate() {
+  const { p, f } = route(), moved = p !== page;
+  if (!moved && f === filter) return;
+  document.documentElement.dataset.go = moved ? (pos(p) > pos(page) ? 'maju' : 'mundur') : 'saring';
+  const chips = $('.chips')?.scrollLeft || 0;
+  page = p; filter = f;
+  const swap = () => {
+    if (moved) query = '';
+    render(moved);
+    if (moved) { scrollTo(0, 0); $('#main').focus({ preventScroll: true }); }
+    else if ($('.chips')) { $('.chips').scrollLeft = chips; const c = $('.chips [aria-current]'); c.focus({ preventScroll: true }); c.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  };
+  if (!document.startViewTransition || calm()) return swap();
+  const vt = document.startViewTransition(swap);
+  running = vt;
+  vt.ready.catch(() => {}); vt.finished.catch(() => {}).finally(() => { if (running === vt) running = null; });
+}
+addEventListener('hashchange', navigate);
+// Selama transisi, sentuhan ditangkap lapisan transisi. Teruskan ke tombol di bawahnya supaya tidak ada ketukan yang hilang.
+let running = null, dropped = false;
+addEventListener('pointerdown', (e) => { dropped = !!running && e.target === document.documentElement; if (dropped) running.skipTransition(); }, true);
+addEventListener('click', (e) => { if (dropped && e.target === document.documentElement) { dropped = false; document.elementFromPoint(e.clientX, e.clientY)?.closest('a,button,summary,input,label')?.click(); } }, true);
 
 /* ---------- dialog ---------- */
 const dlg = $('#dlg');
@@ -266,7 +370,7 @@ const ACT = {
   backup: () => { download(`servisku-${today()}.json`, JSON.stringify(state, null, 1), 'application/json'); toast('Cadangan diunduh.'); },
   restore,
   reset: () => { if (confirm('Hapus semua perubahan dan riwayat, lalu kembali ke data awal dari spreadsheet?')) { state = fresh(); dlg.close(); save('Data awal dipulihkan.'); } },
-  tire: (d) => { tire = Number(d.i); $('#tyre').innerHTML = tireBox(); $(`[data-act=tire][data-i="${tire}"]`).focus(); },
+  tire: (d) => pickTire(Number(d.i)),
   zoom: (d) => open(d.cap, `<img src="${d.src}" alt="${esc(d.cap)}">`, '', null, 'zoom'),
 };
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-act]'); if (b) ACT[b.dataset.act]?.(b.dataset); });
@@ -279,5 +383,5 @@ addEventListener('storage', (e) => { if (e.key === KEY) { state = load(); render
 let shown = today();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && today() !== shown) { shown = today(); render(); } });
 
-render();
+render(true);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
