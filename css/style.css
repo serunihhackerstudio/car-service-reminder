@@ -363,7 +363,7 @@ details .in{padding:0 16px 18px}
 .best{padding:1px 10px;border-radius:9px;background:color-mix(in srgb,var(--ok-f) 16%,var(--card));color:var(--ok);font-size:14px;font-weight:600}
 .tipb{margin-top:14px}
 .fl-l{display:flex;flex-wrap:wrap;gap:2px 12px;margin-top:10px}.fl-l b{font-weight:600}
-.dim h3{color:var(--mute)}.dim .when-b{background:var(--soft);color:var(--mute)}
+.pending h3{color:var(--mute)}.pending .when-b{background:var(--soft);color:var(--mute)}
 .res{display:grid;gap:3px;align-content:center;min-height:92px;padding:14px 18px;border-radius:20px;background:var(--soft);color:var(--mute);transition:background .35s,color .35s}
 .res b{font:700 40px/1 var(--cond)}.res small{font:600 20px/1 var(--cond)}
 .res.on{background:linear-gradient(120deg,#1d4299,#0a1737);color:#dbe5ff}.res.on b{color:#fff}

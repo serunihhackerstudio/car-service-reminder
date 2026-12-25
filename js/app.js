@@ -1,7 +1,7 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=18';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=18';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=18';
-import { mountSpbu, openSpbu, pickSpbu, allSpbu } from './spbu.js?v=18';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=19';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=19';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=19';
+import { mountSpbu, openSpbu, pickSpbu, allSpbu } from './spbu.js?v=19';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -305,7 +305,7 @@ function fuelPage() {
   const lcd = (label, v, f, unit) => `<div><dt>${label}</dt><dd>${v == null ? '–' : `<span data-count="${v}" data-f="${f}">${COUNT[f](v)}</span>`}<small>${unit}</small></dd></div>`;
   const entry = ({ f, seg, state: st }, n) => {
     const [d, m] = date(f.date).split(' '), per = f.cost != null ? `Rp${num(Math.round(f.cost / f.liters))} per liter` : '', [title, hint] = seg ? [`${nf1.format(seg.kml)} km per liter`, `Menempuh ${num(seg.km)} km${seg.liters !== f.liters ? ` dengan ${num(Math.round(seg.liters * 100) / 100)} liter` : ''}`] : FUEL_STATE[st];
-    return `<li class="visit ${seg ? '' : 'dim'}" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div>
+    return `<li class="visit ${seg ? '' : 'pending'}" style="--n:${Math.min(n, 10)}"><div class="when-b num" aria-hidden="true"><b>${d}</b>${m}</div>
       <article><div class="hd"><div><h3 class="num">${title}</h3><p class="mute small num"><span class="sr">${date(f.date)}. </span>${num(f.km)} km${f.kind ? `, ${esc(f.kind)}` : ''}</p></div>${f.cost != null ? `<p class="cost num">Rp${num(f.cost)}</p>` : ''}</div>
       ${seg ? `<div class="eff" aria-hidden="true"><i style="width:${(seg.kml / best) * 100}%"></i></div>` : ''}
       <p class="fl-l num"><b>${num(f.liters)} liter</b>${per ? `<span class="mute">${per}</span>` : ''}${segs.length > 2 && seg?.kml === best ? '<span class="best">Paling hemat</span>' : ''}</p>
@@ -321,7 +321,7 @@ function fuelPage() {
   ${charts ? `<div class="bxs">${charts}</div>` : ''}
   ${tr?.warn ? `<div class="clear tipb">${badge(PATHS.warn, 'red')}<div><h3>Lebih boros dari biasanya</h3><p class="mute">Kalau rute dan kemacetannya sama, periksa tekanan ban, filter udara, busi, dan oli mesin.</p></div></div>` : ''}
   ${SPBU}
-  ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${rows.map((x, i) => (x.f.date.startsWith(y) ? entry(x, i) : '')).join('')}</ol></section>`).join('')}`;
+  ${years.map((y) => `<section><h2 class="num">Riwayat isi bensin ${y}</h2><ol class="line">${rows.map((x, i) => (x.f.date.startsWith(y) ? entry(x, i) : '')).join('')}</ol></section>`).join('')}`;
 }
 
 const readFuel = (fd, id) => ({ id, date: getStr(fd, 'date'), km: getNum(fd, 'km'), liters: Number(getStr(fd, 'liters').replace(',', '.')) || null, cost: getNum(fd, 'cost'), kind: getStr(fd, 'kind'), full: fd.has('full'), gap: fd.has('gap') });
