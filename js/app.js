@@ -1,7 +1,7 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=17';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=17';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=17';
-import { mountSpbu, openSpbu, pickSpbu, allSpbu } from './spbu.js?v=17';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=18';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=18';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=18';
+import { mountSpbu, openSpbu, pickSpbu, allSpbu } from './spbu.js?v=18';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);

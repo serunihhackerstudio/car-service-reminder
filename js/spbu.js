@@ -27,8 +27,8 @@ export function parseStations(json) {
 }
 export const nearest = (list, pos) => list.map((s) => ({ ...s, m: metres(pos, s) })).sort((a, b) => a.m - b.m);
 
-/** Server Overpass umum sering penuh, jadi dicoba bergantian dua putaran; server berikutnya ikut dicoba bila yang pertama lambat. */
-export async function fetchStations(pos, radius, { get = fetch, pause = 2500, slow = 6000 } = {}) {
+/** Server Overpass umum sering penuh, jadi dicoba bergantian empat putaran dengan jeda yang makin panjang; server berikutnya ikut dicoba bila yang pertama lambat. */
+export async function fetchStations(pos, radius, { get = fetch, pause = 2000, slow = 6000, busy = () => {} } = {}) {
   // Lokasi dibulatkan sekitar 100 meter sebelum dikirim. Jarak dihitung di perangkat dari lokasi yang sebenarnya.
   const q = `[out:json][timeout:20];nwr(around:${radius},${pos.lat.toFixed(3)},${pos.lon.toFixed(3)})[amenity=fuel];out center tags;`;
   const stop = new AbortController(), ask = async (s) => {
@@ -36,10 +36,10 @@ export async function fetchStations(pos, radius, { get = fetch, pause = 2500, sl
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return parseStations(await r.json());
   };
-  const limit = setTimeout(() => stop.abort(), 40000), running = [];
+  const limit = setTimeout(() => stop.abort(), 45000), running = [];
   try {
-    for (let i = 0; i < SERVERS.length * 2; i++) {
-      if (i === SERVERS.length) await wait(pause);
+    for (let i = 0; i < SERVERS.length * 4; i++) {
+      if (i && i % SERVERS.length === 0) { busy(); await wait((pause * i) / SERVERS.length); }
       const job = ask(SERVERS[i % SERVERS.length]).then((v) => ({ v }), () => ({ bad: true }));
       running.push(job);
       const hit = await Promise.race([Promise.any(running.map((j) => j.then((x) => (x.bad ? Promise.reject() : x)))).catch(() => null), wait(slow).then(() => null)]);
@@ -105,8 +105,9 @@ export async function openSpbu() {
     if (!c || metres(c, pos) > 1000 || Date.now() - c.at > WEEK) {
       say('Mencari SPBU');
       try {
-        let r = 5000, found = await fetchStations(pos, r);
-        if (found.length < 3) { r = 25000; found = await fetchStations(pos, r); }
+        const o = { busy: () => say('Server SPBU sedang sibuk, mencoba lagi') };
+        let r = 5000, found = await fetchStations(pos, r, o);
+        if (found.length < 3) { r = 25000; found = await fetchStations(pos, r, o); }
         c = { lat: pos.lat, lon: pos.lon, r, at: Date.now(), list: found };
         try { localStorage.setItem(KEY, JSON.stringify({ ...c, lat: +pos.lat.toFixed(3), lon: +pos.lon.toFixed(3) })); } catch { /* penyimpanan penuh */ }
       } catch {
