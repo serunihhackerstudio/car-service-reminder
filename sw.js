@@ -1,6 +1,6 @@
 // Jaringan dulu agar versi baru langsung terpakai; cache dipakai saat offline.
-const CACHE = 'servisku-v16';
-const FILES = ['./', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/sync.js', 'apps-script/Servisku.gs', 'js/data.js', 'manifest.webmanifest', 'img/icon-192.png',
+const CACHE = 'servisku-v17';
+const FILES = ['./', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/sync.js', 'js/spbu.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'apps-script/Servisku.gs', 'js/data.js', 'manifest.webmanifest', 'img/icon-192.png',
   'img/oli-shell.webp', 'img/oli-honda.webp', 'img/coolant.webp', 'img/minyak-rem.webp', 'img/oli-transmisi.webp',
   'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2',
   'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2'];

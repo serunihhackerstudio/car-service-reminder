@@ -1,6 +1,7 @@
-import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=16';
-import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=16';
-import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=16';
+import { ITEMS, TIRE, FLUIDS, TIPS, TIPS_SOURCE, MORNING, MORNING_SRC } from './data.js?v=17';
+import { evaluate, evaluateAll, normalize, buildICS, todayISO, diffDays, addDays, isDate, lastService, fuelLog, checkStats, stamp, canonical, sheetViews } from './logic.js?v=17';
+import { syncOnce, validUrl, validCode, makeLink, readLink } from './sync.js?v=17';
+import { mountSpbu, openSpbu, pickSpbu, allSpbu } from './spbu.js?v=17';
 
 const KEY = 'servisku.v1';
 const $ = (s, r = document) => r.querySelector(s);
@@ -292,10 +293,11 @@ function pickFuel(id) {
   rd.textContent = segText(x);
 }
 const FUEL_STATE = { awal: ['Titik awal hitungan', 'Km per liter muncul setelah isi penuh berikutnya.'], sebagian: ['Isi sebagian', 'Liternya ikut dihitung pada isi penuh berikutnya.'], lepas: ['Isi sebagian', 'Belum bisa dihitung karena belum ada isi penuh sebelumnya.'] };
+const SPBU = '<div id="spbu-slot"></div>'; // diganti peta SPBU oleh mountSpbu()
 function fuelPage() {
   const F = fuelLog(state.fuel), { log, segs, avg, perKm } = F, tr = fuelTrend(F), rows = [...log].reverse();
   const head = '<div class="head"><h1>Konsumsi BBM</h1><button class="btn pri" data-act="fuel">Catat isi bensin</button></div>' + where();
-  if (!rows.length) return `${head}<div class="panel pump"><div><h2 class="big">Berapa km per liter mobil Anda?</h2><p class="when">Isi bensin sampai penuh dua kali, catat setiap kalinya, lalu aplikasi menghitung sisanya.</p></div>${trip(null)}<button class="btn lit" data-act="fuel">Catat isi bensin pertama</button></div>`;
+  if (!rows.length) return `${head}<div class="panel pump"><div><h2 class="big">Berapa km per liter mobil Anda?</h2><p class="when">Isi bensin sampai penuh dua kali, catat setiap kalinya, lalu aplikasi menghitung sisanya.</p></div>${trip(null)}<button class="btn lit" data-act="fuel">Catat isi bensin pertama</button></div>${SPBU}`;
   const month = today().slice(0, 7), paid = state.fuel.filter((f) => f.date.startsWith(month) && f.cost != null), last = segs.at(-1), end = rows[0].f, best = Math.max(...segs.map((x) => x.kml));
   const open = [...log].reverse().find((x) => x.f.full)?.f;
   const stats = [perKm != null && [PATHS.odo, 'Biaya per km', perKm, 'rp', 'Rp'], paid.length && [PATHS.cal, `Biaya ${monthName(month, { month: 'long' })}`, paid.reduce((a, f) => a + f.cost, 0), 'rp', 'Rp'],
@@ -318,6 +320,7 @@ function fuelPage() {
   ${rows.length < 2 ? '' : `<ul class="tiles num">${stats.map(([ic, a, v, f, pre, post = ''], i) => `<li style="--n:${i}">${badge(ic)}<span><span class="mute small">${a}</span><b>${pre}<span data-count="${v}" data-f="${f}">${f === 'lit' ? num(Math.round(v * 100) / 100) : COUNT[f](v)}</span>${post}</b></span></li>`).join('')}</ul>`}
   ${charts ? `<div class="bxs">${charts}</div>` : ''}
   ${tr?.warn ? `<div class="clear tipb">${badge(PATHS.warn, 'red')}<div><h3>Lebih boros dari biasanya</h3><p class="mute">Kalau rute dan kemacetannya sama, periksa tekanan ban, filter udara, busi, dan oli mesin.</p></div></div>` : ''}
+  ${SPBU}
   ${years.map((y) => `<section><h2 class="num">${y}</h2><ol class="line">${rows.map((x, i) => (x.f.date.startsWith(y) ? entry(x, i) : '')).join('')}</ol></section>`).join('')}`;
 }
 
@@ -558,6 +561,7 @@ function render(enter = false) {
   main.innerHTML = PAGES[p]();
   main.classList.toggle('enter', enter);
   if (p === 'beranda') animateHome(enter);
+  if (p === 'bbm') mountSpbu($('#spbu-slot'));
   if ((p === 'bbm' || (p === 'panduan' && filter === 'tren')) && enter && !calm()) countAll();
 }
 
@@ -902,6 +906,7 @@ const ACT = {
   'del-log': async (d) => { if (await ask('Hapus catatan servis ini?', 'Jadwal berikutnya akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.history = state.history.filter((h) => h.id !== d.id); dlg.close(); save('Catatan dihapus.'); } },
   item: (d) => itemDialog(d.id), add: () => itemDialog(),
   'del-item': async (d) => { if (await ask('Hapus perawatan ini?', 'Perawatan ini hilang dari jadwal. Catatan servisnya tetap ada di Riwayat.', 'Hapus')) { state.items = state.items.filter((i) => i.id !== d.id); dlg.close(); save('Perawatan dihapus.'); } },
+  spbu: () => openSpbu(), 'spbu-pin': (d) => pickSpbu(Number(d.i)), 'spbu-all': () => allSpbu(),
   fuel: () => fuelDialog(), 'edit-fuel': (d) => fuelDialog(state.fuel.find((f) => f.id === d.id)), 'fuel-pt': (d) => pickFuel(d.id),
   'del-fuel': async (d) => { if (await ask('Hapus pengisian ini?', 'Km per liter akan dihitung ulang tanpa catatan ini.', 'Hapus')) { state.fuel = others(d.id); dlg.close(); save('Pengisian dihapus.'); } },
   pagi: (d) => markMorning(d.id, d.v),

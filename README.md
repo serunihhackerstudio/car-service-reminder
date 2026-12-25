@@ -5,6 +5,7 @@ Aplikasi pengingat jadwal servis mobil berdasarkan waktu dan kilometer. HTML, CS
 - **Data awal** ada di `js/data.js`, disalin dari spreadsheet (jadwal, kode ban, cairan, tips).
 - **Cek pagi** (Panduan) diringkas dari video Dokter Mobil Indonesia; isi dan menit videonya di `MORNING` pada `js/data.js`.
 - **Data pengguna** tersimpan di browser (localStorage). Cadangkan lewat Pengaturan.
+- **Peta SPBU** (menu BBM) ada di `js/spbu.js`: lokasi dari browser, data dari OpenStreetMap lewat server Overpass umum, peta dengan Leaflet (`vendor/leaflet`, lisensi BSD). Lokasi hanya dikirim setelah pengguna menekan tombolnya, dibulatkan sekitar 100 meter.
 - **Perhitungan jadwal dan km per liter** ada di `js/logic.js`. Km per liter dihitung dari isi penuh ke isi penuh.
 
 ## Deploy
